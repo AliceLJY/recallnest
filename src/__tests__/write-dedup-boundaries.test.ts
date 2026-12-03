@@ -173,4 +173,35 @@ describe("A-2 语义判重：LLM 判 MERGE", () => {
     const pointer = oldRow ? parseEvolution(oldRow.metadata, oldRow.timestamp).supersededBy : null;
     expect(pointer).toBe(next.id);
   });
+
+  it("同 scope 同 key、正文完全相同的重复写入：A-2 不把这一行自己当合并对象，判 deduped", async () => {
+    // 守 persistMemory 里 A-2「排除自己」用新行真实 id（durableEntryId）：改回按正文算 id 时，
+    // 已有那一行不会被排除，替身判 MERGE 后它被标成 superseded，再被当成新版本写入（stored + 多一条历史行）。
+    const { store, deps } = makeDeps({ llm: mergeJudge(), constantVector: true });
+    const text = "The deploy target for the api service is fly.io";
+    const first = await persistMemory(deps, { text, category: "entities", scope: SCOPE, importance: 0.8, canonicalKey: "api-deploy-target" });
+    const second = await persistMemory(deps, { text, category: "entities", scope: SCOPE, importance: 0.8, canonicalKey: "api-deploy-target" });
+    expect(second.disposition).toBe("deduped");
+    expect(second.id).toBe(first.id);
+    const all = await rows(store);
+    expect(all.filter((r) => isActiveMemory(r.metadata))).toHaveLength(1);
+    expect(all.filter((r) => parseEvolution(r.metadata, r.timestamp).status === "superseded")).toHaveLength(0);
+  });
+
+  it("F2 干扰预警不把正在重复写入的这一行自己算进相似簇：4 条近邻 + 同 key 同文重写，不标任何行 pending_review", async () => {
+    // 守 persistMemory 里 F2「排除自己」用新行真实 id：改回按正文算 id 时，已有那一行被算进簇里凑够 5 条，
+    // 一次 deduped 的重复写入会把最弱的一行标成 pending_review。无 LLM，A-2 不参与。
+    const { store, deps } = makeDeps({ constantVector: true });
+    for (const n of ["alpha", "bravo", "charlie", "delta"]) {
+      await persistMemory(deps, { text: `The ${n} service runs on the shared staging cluster`, category: "entities", scope: SCOPE, importance: 0.8 });
+    }
+    const text = "The deploy target for the api service is fly.io";
+    const first = await persistMemory(deps, { text, category: "entities", scope: SCOPE, importance: 0.8, canonicalKey: "api-deploy-target" });
+    const second = await persistMemory(deps, { text, category: "entities", scope: SCOPE, importance: 0.8, canonicalKey: "api-deploy-target" });
+    expect(second.disposition).toBe("deduped");
+    expect(second.id).toBe(first.id);
+    const all = await rows(store);
+    expect(all).toHaveLength(5);
+    expect(all.filter((r) => parseEvolution(r.metadata, r.timestamp).status === "pending_review")).toHaveLength(0);
+  });
 });
