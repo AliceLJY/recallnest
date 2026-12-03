@@ -17,7 +17,7 @@ import { MemoryStore, type MemoryEntry } from "../store.js";
  *   - 正文只差大小写 / 空白 → deduped；只差标点 → 新版本（key 归一化去标点、正文判等不去标点）；
  *   - 同 scope 同正文、不同类别 → 两行都生效（默认 key 带类别前缀，既不判重也不进冲突）；
  *   - 只有标点 / 表情的正文：准入放行，而且共用同一个默认 key、互相覆盖（疑似 bug，it.failing）；
- *   - A-2 语义判重（LLM 判 MERGE）给旧行写的 supersededBy 指向一个不存在的 id（疑似 bug，it.failing）。
+ *   - A-2 语义判重（LLM 判 MERGE）给旧行写的 supersededBy 指向实际写入的新行（原为悬空 id，2026-12-03 已修）。
  *
  * 临时目录里的真实 LanceDB + 假嵌入器；LLM 用本地替身，不联网。
  */
@@ -164,9 +164,8 @@ describe("A-2 语义判重：LLM 判 MERGE", () => {
     expect(newRow && parseEvolution(newRow.metadata, newRow.timestamp).supersedes).toBe(old.id);
   });
 
-  it.failing("旧行的 supersededBy 指向实际写入的新行", async () => {
-    // 现状：capture-engine.ts 用 deterministicId(scope, 正文) 当新行 id 写进旧行，
-    // 但新行实际落在 deterministicId(scope, canonicalKey) 上，旧行的前向指针悬空。
+  it("旧行的 supersededBy 指向实际写入的新行", async () => {
+    // 2026-12-03 修复前：旧行记的是 deterministicId(scope, 正文)，新行实际落在 deterministicId(scope, canonicalKey)，前向指针悬空。
     const { store, deps } = makeDeps({ llm: mergeJudge(), constantVector: true });
     const old = await persistMemory(deps, { text: "The deploy target for the api service is fly.io", category: "entities", scope: SCOPE, importance: 0.8 });
     const next = await persistMemory(deps, { text: "The deploy target for the api service is now render", category: "entities", scope: SCOPE, importance: 0.8 });
