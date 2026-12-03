@@ -175,6 +175,34 @@ describe("after / before 的相对写法边界", () => {
   });
 });
 
+describe("trigger 召回带回的宿主同样按查询正文里的时间窗过滤", () => {
+  const original = process.env.RECALLNEST_TRIGGER_RECALL;
+  afterEach(() => {
+    if (original === undefined) delete process.env.RECALLNEST_TRIGGER_RECALL;
+    else process.env.RECALLNEST_TRIGGER_RECALL = original;
+  });
+
+  it("正文「最近30天」：窗口内的 trigger 宿主回来，窗口外的不回（vector 与 hybrid）", async () => {
+    process.env.RECALLNEST_TRIGGER_RECALL = "true";
+    const now = Date.now();
+    for (const mode of ["vector", "hybrid"] as const) {
+      const store = tempStore();
+      // 宿主向量与查询正交，只能经 trigger 进候选池
+      const hostRecent = { ...row(now - 3 * DAY, 5), vector: unit(5, 0) };
+      const hostOld = { ...row(now - 400 * DAY, 6), vector: unit(6, 0) };
+      await put(store, [hostRecent, hostOld]);
+      const retriever = createRetriever(store, embedder, { ...CONFIG, mode });
+      retriever.setTriggerStore({
+        async search() {
+          return [hostRecent, hostOld].map(h => ({ memoryId: h.id, text: "部署流程怎么走", cosine: 0.95, score: 0.95, scope: h.scope }));
+        },
+      } as never);
+      const got = await retriever.retrieve({ query: "最近30天 部署流程", limit: 20, source: "auto-recall" });
+      expect(got.map(r => r.entry.id)).toEqual([hostRecent.id]);
+    }
+  });
+});
+
 describe("疑似 bug（it.failing：现状失败即为通过，修好后会转红）", () => {
   it("after 传「last 7 days」应当生效（search_memory 参数说明里承诺的写法）", async () => {
     // 现状：explicitTimeRange 用 new Date("last 7 days")，得 NaN，整个过滤被丢掉，8 天前的也回来了。
