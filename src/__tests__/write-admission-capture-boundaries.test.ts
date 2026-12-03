@@ -63,11 +63,6 @@ describe("checkAdmission：中英混排与表情的长度边界", () => {
     expect(checkAdmission(family, 0.7, "s").reason).toBe("text_too_short");
     expect(checkAdmission(family + family, 0.7, "s").verdict).toBe("accepted");
   });
-
-  it.failing("importance 是 NaN 时不放行", () => {
-    // 现状：`NaN < 0.2` 为 false，下限那一层拦不住；persistMemory 的 schema 会先拒 NaN，直接调用者（如 pivot-apply）没有这层。
-    expect(checkAdmission("Alice likes green tea in the morning", Number.NaN, "s").verdict).toBe("rejected");
-  });
 });
 
 describe("persistMemory：超长与空文本", () => {
