@@ -215,7 +215,7 @@ describe("疑似 bug（it.failing：现状失败即为通过，修好后会转�
     expect(idsOf(await retrieve(store, { includeArchived: true, includeExpired: true }))).toEqual([superseded.id]);
   });
 
-  it.failing("前 limit 条都过期时，应返回下面有效的那条，而不是空", async () => {
+  it("前 limit 条都过期时，应返回下面有效的那条，而不是空", async () => {
     // 现状：filterByValidity 在 finalizeResults 截到 limit 之后才跑，过期行占满了名额又被丢掉，结果为空。
     // 过期不在 candidateAcceptor 里，是体检 #10 那一类「过滤在截断之后」的同类问题。
     const store = tempStore();

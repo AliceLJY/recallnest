@@ -20,7 +20,7 @@ import { matchesScopeFilter } from "./scope-policy.js";
 import type { TriggerStore, TriggerHit } from "./trigger-store.js";
 import { extractBoundaryMetadata, isDurableMemoryScope, isTranscriptScope, resolveExcludedScopes } from "./memory-boundaries.js";
 import type { TraceCollector } from "./retrieval-trace.js";
-import { candidateAcceptor, matchesPoolCriteria, hasPoolCriteria, withQueryTimeWindow, type CandidatePoolCriteria } from "./candidate-filter.js";
+import { candidateAcceptor, matchesPoolCriteria, hasPoolCriteria, validityVerdict, withQueryTimeWindow, type CandidatePoolCriteria } from "./candidate-filter.js";
 import { filterInterference } from "./rif.js";
 import { FrequencyTracker } from "./frequency-tracker.js";
 import { applyConfidenceWeight } from "./confidence-tracker.js";
@@ -386,33 +386,12 @@ function filterByValidity(
   now: number,
   options: { validAt?: number; includeExpired?: boolean },
 ): RetrievalResult[] {
-  const { validAt, includeExpired } = options;
-  const checkTime = validAt ?? now;
-
+  // Point-in-time query (validAt) or relative to now; expired rows are dropped, or demoted 80% with includeExpired.
+  // The same verdict already ran in the store loop (candidateAcceptor) before the candidate cut.
   return results.reduce<RetrievalResult[]>((acc, r) => {
-    const evo = parseEvolution(r.entry.metadata, r.entry.timestamp);
-
-    // Point-in-time query: skip memories not yet valid or already expired at checkTime
-    if (validAt != null) {
-      if (evo.validFrom > checkTime) return acc; // not yet valid
-      if (evo.validUntil != null && evo.validUntil < checkTime) {
-        if (!includeExpired) return acc;
-        // Include but demote 80%
-        acc.push({ ...r, score: r.score * 0.2 });
-        return acc;
-      }
-      acc.push(r);
-      return acc;
-    }
-
-    // Default: check if expired relative to now
-    if (evo.validUntil != null && evo.validUntil < now) {
-      if (!includeExpired) return acc;
-      acc.push({ ...r, score: r.score * 0.2 });
-      return acc;
-    }
-
-    acc.push(r);
+    const verdict = validityVerdict(r.entry.metadata, r.entry.timestamp, { ...options, now });
+    if (verdict === "drop") return acc;
+    acc.push(verdict === "demote" ? { ...r, score: r.score * 0.2 } : r);
     return acc;
   }, []);
 }
@@ -640,10 +619,14 @@ function extractEntitiesFromResults(results: RetrievalResult[]): string[] {
     .map(([entity]) => entity);
 }
 
-function poolCriteriaOf(context: Pick<RetrievalContext, "topicTag" | "timeRange">): CandidatePoolCriteria {
+function poolCriteriaOf(
+  context: Pick<RetrievalContext, "topicTag" | "timeRange" | "validAt" | "includeExpired">,
+): CandidatePoolCriteria {
   return {
     ...(context.topicTag ? { topicTag: context.topicTag } : {}),
     ...(context.timeRange ? { timeRange: context.timeRange } : {}),
+    // F3 validity is checked before the candidate cut too (expired rows used to take the slots, 复核 #2)
+    validity: { validAt: context.validAt, includeExpired: context.includeExpired },
   };
 }
 

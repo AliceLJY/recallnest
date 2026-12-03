@@ -18,7 +18,7 @@
  */
 
 import type { MemoryEntry } from "./store.js";
-import { isActiveMemory } from "./memory-evolution.js";
+import { isActiveMemory, parseEvolution } from "./memory-evolution.js";
 import { extractTopicTag } from "./topic-tag.js";
 import { matchesTemporalConstraint, parseTemporalQuery, type TemporalConstraint } from "./temporal-parser.js";
 
@@ -28,6 +28,39 @@ export interface CandidatePoolCriteria {
   topicTag?: string;
   /** Explicit stored-time window (search_memory `after` / `before`), matched against `timestamp`. */
   timeRange?: TemporalConstraint;
+  /**
+   * Validity window (F3). When set, `candidateAcceptor` drops the rows `filterByValidity` would drop,
+   * before the cut — so expired rows no longer take the slots. Not part of `matchesPoolCriteria`:
+   * the retriever's `filterByValidity` still runs at the end (and does the 80% demotion).
+   */
+  validity?: ValidityOptions;
+}
+
+export interface ValidityOptions {
+  /** Point-in-time check instead of "now". */
+  validAt?: number;
+  /** Keep expired rows (demoted) instead of dropping them. */
+  includeExpired?: boolean;
+}
+
+/**
+ * F3 validity decision for one row: keep it, keep it demoted (expired but includeExpired), or drop it.
+ * Shared by the store-loop acceptor (drop only) and the retriever's final `filterByValidity`.
+ */
+export function validityVerdict(
+  metadata: string | undefined,
+  timestamp: number,
+  options: ValidityOptions & { now: number },
+): "keep" | "demote" | "drop" {
+  const { validAt, includeExpired, now } = options;
+  const evo = parseEvolution(metadata, timestamp);
+  if (validAt != null) {
+    if (evo.validFrom > validAt) return "drop"; // not yet valid
+    if (evo.validUntil != null && evo.validUntil < validAt) return includeExpired ? "demote" : "drop";
+    return "keep";
+  }
+  if (evo.validUntil != null && evo.validUntil < now) return includeExpired ? "demote" : "drop";
+  return "keep";
 }
 
 export function hasPoolCriteria(criteria: CandidatePoolCriteria): boolean {
@@ -128,11 +161,14 @@ function hasArchivedFlag(metadata: string | undefined): boolean {
 export function candidateAcceptor(
   options: CandidatePoolCriteria & { includeArchived?: boolean },
 ): (entry: MemoryEntry) => boolean {
-  const { includeArchived, ...criteria } = options;
+  const { includeArchived, validity, ...criteria } = options;
   const checkPool = hasPoolCriteria(criteria);
   return (entry) => {
     if (!includeArchived && (hasArchivedFlag(entry.metadata) || !isActiveMemory(entry.metadata))) return false;
     if (checkPool && !matchesPoolCriteria(entry, criteria)) return false;
+    if (validity && validityVerdict(entry.metadata, entry.timestamp, { ...validity, now: Date.now() }) === "drop") {
+      return false;
+    }
     return true;
   };
 }
