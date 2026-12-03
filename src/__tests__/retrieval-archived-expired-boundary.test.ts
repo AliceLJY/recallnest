@@ -198,6 +198,33 @@ describe("trigger 召回带进来的宿主同样要过这几道", () => {
   });
 });
 
+describe("includeArchived 放行的已过期非活跃行：与过期行同一降权口径", () => {
+  it("被取代行与替代它的新行同时返回：新行排前，被取代行的分数是同样相似活跃行的两折", async () => {
+    const store = tempStore();
+    const superseded = row(JSON.parse(buildSupersedeMetadata("{}", "new-id")), { c: 0.99 });
+    const twin = row({}, { c: 0.99 }); // 与被取代行同样相似的活跃行，用来量降权系数
+    const replacement = row({}, { c: 0.9 });
+    await put(store, [superseded, twin, replacement]);
+    const results = await retrieve(store, { includeArchived: true });
+    const ids = results.map(r => r.entry.id);
+    expect(ids.indexOf(replacement.id)).toBeLessThan(ids.indexOf(superseded.id));
+    const byId = new Map(results.map(r => [r.entry.id, r.score]));
+    const ratio = byId.get(superseded.id)! / byId.get(twin.id)!;
+    expect(ratio).toBeGreaterThan(0.18);
+    expect(ratio).toBeLessThan(0.22);
+  });
+
+  it("同一被取代行：includeArchived 单开与和 includeExpired 同开，分数相同", async () => {
+    const store = tempStore();
+    const superseded = row(JSON.parse(buildSupersedeMetadata("{}", "new-id")));
+    await put(store, [superseded]);
+    const alone = await retrieve(store, { includeArchived: true });
+    const both = await retrieve(store, { includeArchived: true, includeExpired: true });
+    expect(alone.map(r => r.entry.id)).toEqual([superseded.id]);
+    expect(alone[0].score).toBeCloseTo(both[0].score, 6);
+  });
+});
+
 describe("疑似 bug（it.failing：现状失败即为通过，修好后会转红）", () => {
   it("includeArchived 应带回经 buildSupersedeMetadata 被取代的行（参数说明：also return archived/superseded）", async () => {
     // 现状：buildSupersedeMetadata 同时写 status=superseded 与 validUntil=Date.now()，
@@ -226,7 +253,7 @@ describe("疑似 bug（it.failing：现状失败即为通过，修好后会转�
     expect(idsOf(await retrieve(store, { limit: 3 }))).toEqual([valid.id]);
   });
 
-  it.failing("includeExpired 打两折后应按新分数排：过期行不该压在分数更高的活跃行前面", async () => {
+  it("includeExpired 打两折后应按新分数排：过期行不该压在分数更高的活跃行前面", async () => {
     // 现状：filterByValidity 只改分数、不重排，返回顺序仍是打折之前的。
     const store = tempStore();
     const now = Date.now();

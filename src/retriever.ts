@@ -386,14 +386,18 @@ function filterByValidity(
   now: number,
   options: { validAt?: number; includeExpired?: boolean; includeArchived?: boolean },
 ): RetrievalResult[] {
-  // Point-in-time query (validAt) or relative to now; expired rows are dropped, or demoted 80% with includeExpired.
-  // The same verdict already ran in the store loop (candidateAcceptor) before the candidate cut.
-  return results.reduce<RetrievalResult[]>((acc, r) => {
+  // Point-in-time query (validAt) or relative to now; expired rows are dropped, or demoted 80% when
+  // includeExpired / includeArchived lets them through. This is the only place the 80% demotion happens
+  // (the store-loop acceptor only drops). Demoted rows are re-ranked so they sit behind live rows.
+  let demoted = false;
+  const kept = results.reduce<RetrievalResult[]>((acc, r) => {
     const verdict = validityVerdict(r.entry.metadata, r.entry.timestamp, { ...options, now });
     if (verdict === "drop") return acc;
+    if (verdict === "demote") demoted = true;
     acc.push(verdict === "demote" ? { ...r, score: r.score * 0.2 } : r);
     return acc;
   }, []);
+  return demoted ? kept.sort((a, b) => b.score - a.score) : kept;
 }
 
 /** P0.1: Short query detection — ≤ 4 tokens (CJK chars count as 1 token each). */

@@ -42,15 +42,16 @@ export interface ValidityOptions {
   /** Keep expired rows (demoted) instead of dropping them. */
   includeExpired?: boolean;
   /**
-   * search_memory's includeArchived. A superseded / archived row's validUntil marks the end of its
-   * validity interval (written when it was replaced), not an expiry reminder — so with includeArchived
-   * those rows are not dropped for it (复核 #4). Point-in-time (validAt) queries still honour it.
+   * search_memory's includeArchived. A superseded / archived row whose validUntil has passed is kept
+   * for it (复核 #4), demoted exactly like an expired row whether or not includeExpired is on, so it ranks
+   * behind the row that replaced it. Point-in-time (validAt) queries keep judging by the validity window.
    */
   includeArchived?: boolean;
 }
 
 /**
- * F3 validity decision for one row: keep it, keep it demoted (expired but includeExpired), or drop it.
+ * F3 validity decision for one row: keep it, keep it demoted (expired but let through by includeExpired,
+ * or a non-active row let through by includeArchived), or drop it.
  * Shared by the store-loop acceptor (drop only) and the retriever's final `filterByValidity`.
  */
 export function validityVerdict(
@@ -65,8 +66,10 @@ export function validityVerdict(
     if (evo.validUntil != null && evo.validUntil < validAt) return includeExpired ? "demote" : "drop";
     return "keep";
   }
-  if (includeArchived && evo.status !== "active" && evo.status !== "pending_review") return "keep";
-  if (evo.validUntil != null && evo.validUntil < now) return includeExpired ? "demote" : "drop";
+  if (evo.validUntil != null && evo.validUntil < now) {
+    const archivedRow = evo.status !== "active" && evo.status !== "pending_review";
+    return includeExpired || (includeArchived && archivedRow) ? "demote" : "drop";
+  }
   return "keep";
 }
 
