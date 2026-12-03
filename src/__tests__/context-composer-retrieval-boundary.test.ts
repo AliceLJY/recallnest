@@ -253,9 +253,11 @@ describe("limitPerSection 的上下界", () => {
 });
 
 describe("light 模式 pin 去重", () => {
-  const pin = (summary: string) => ({
-    path: "/nonexistent/pin.md", title: "Pinned note", summary, pinId: "pin-1", memoryId: "mem-1",
-    createdAt: "2026-11-01T00:00:00.000Z",
+  // 与 PinAsset 真实形状一致：memoryId 在 source 下。memoryId 留空 = 不知道对应哪条记忆的 pin，只能走文本兜底。
+  const pin = (summary: string, memoryId = "") => ({
+    path: "/nonexistent/pin.md", id: "pin-1", type: "pinned-memory" as const, title: "Pinned note", summary, tags: [],
+    createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z",
+    source: { memoryId, scope: "memory:agent", timestamp: 0, metadata: {} },
   });
 
   it("对照：100 字以内、与记忆正文相同的 pin 只出一次", async () => {
@@ -279,6 +281,17 @@ describe("light 模式 pin 去重", () => {
       listPins: () => [pin(text)],
     }, {});
     expect(out.text.split("Deploy order for every").length - 1).toBe(1);
+  });
+
+  it("pin 摘要与正文对不上、但 source.memoryId 指向这条记忆：只靠 id 去重，正文不再出现", async () => {
+    const text = "Deploy order: run the full test suite, then push to the remote branch.";
+    const out = await composeLightResumeContext({
+      retriever: recordingRetriever([], [result("m1", text)]).retriever,
+      checkpointStore: { async getLatest() { return null; } },
+      listPins: () => [pin("Hand-written pin summary that shares no wording with the memory", "m1")],
+    }, {});
+    expect(out.text).toContain("Hand-written pin summary");
+    expect(out.text).not.toContain("Deploy order:");
   });
 
   // 两条不同记忆前 100 字相同、后面不同：pin 了一条，另一条不能被当成重复吞掉。
