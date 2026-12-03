@@ -20,7 +20,7 @@ import { matchesScopeFilter } from "./scope-policy.js";
 import type { TriggerStore, TriggerHit } from "./trigger-store.js";
 import { extractBoundaryMetadata, isDurableMemoryScope, isTranscriptScope, resolveExcludedScopes } from "./memory-boundaries.js";
 import type { TraceCollector } from "./retrieval-trace.js";
-import { candidateAcceptor, matchesPoolCriteria, hasPoolCriteria, type CandidatePoolCriteria } from "./candidate-filter.js";
+import { candidateAcceptor, matchesPoolCriteria, hasPoolCriteria, withQueryTimeWindow, type CandidatePoolCriteria } from "./candidate-filter.js";
 import { filterInterference } from "./rif.js";
 import { FrequencyTracker } from "./frequency-tracker.js";
 import { applyConfidenceWeight } from "./confidence-tracker.js";
@@ -1283,11 +1283,13 @@ export class MemoryRetriever {
     minScoreOverride?: number,
     excludeScopes?: string[],
     exactTokenSupplement = false,
-    pool: CandidatePoolCriteria = {},
+    poolIn: CandidatePoolCriteria = {},
   ): Promise<RetrievalResult[]> {
     // Temporal reasoning for vector-only mode
     const temporal = parseTemporalQuery(query);
     const searchQuery = temporal.constraint ? temporal.cleanedQuery : query;
+    // The query's own time window is checked before the store's candidate cut, like explicit after/before.
+    const pool = withQueryTimeWindow(poolIn, temporal.constraint);
 
     trace?.startStage("vector_search", 0);
     const queryVector = await this.embedder.embedQuery(searchQuery);
@@ -1383,7 +1385,7 @@ export class MemoryRetriever {
     graph?: boolean,
     minScoreOverride?: number,
     excludeScopes?: string[],
-    pool: CandidatePoolCriteria = {},
+    poolIn: CandidatePoolCriteria = {},
   ): Promise<RetrievalResult[]> {
     // Adaptive pool: widen candidate pool for aggregation queries ("how many", "all the")
     const multiplier = (this.config.adaptivePoolMultiplier ?? 1) > 1 && isAggregationQuery(query)
@@ -1397,6 +1399,8 @@ export class MemoryRetriever {
     // Temporal reasoning: extract time constraint and clean query for semantic search
     const temporal = parseTemporalQuery(query);
     const searchQuery = temporal.constraint ? temporal.cleanedQuery : query;
+    // The query's own time window is checked before the candidate cut, like explicit after/before.
+    const pool = withQueryTimeWindow(poolIn, temporal.constraint);
 
     // Compute query embedding once, reuse for vector search + reranking
     const queryVector = await this.embedder.embedQuery(searchQuery);

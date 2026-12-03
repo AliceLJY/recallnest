@@ -83,6 +83,32 @@ export function explicitTimeRange(after?: string, before?: string): TemporalCons
   };
 }
 
+/**
+ * Add the time window parsed from the query text (「最近30天」, "last 7 days") to the pool criteria, so it
+ * is checked before the candidate cut like an explicit after/before. Both present → their intersection.
+ */
+export function withQueryTimeWindow(
+  pool: CandidatePoolCriteria,
+  queryWindow: TemporalConstraint | null | undefined,
+): CandidatePoolCriteria {
+  if (!queryWindow) return pool;
+  const explicit = pool.timeRange;
+  if (!explicit) return { ...pool, timeRange: queryWindow };
+  const starts = [explicit.startMs, queryWindow.startMs].filter((v): v is number => Boolean(v));
+  const ends = [explicit.endMs, queryWindow.endMs].filter((v): v is number => Boolean(v));
+  const startMs = starts.length > 0 ? Math.max(...starts) : undefined;
+  const endMs = ends.length > 0 ? Math.min(...ends) : undefined;
+  return {
+    ...pool,
+    timeRange: {
+      type: startMs && endMs ? "range" : (startMs ? "after" : "before"),
+      startMs,
+      endMs,
+      anchor: `${explicit.anchor} & ${queryWindow.anchor}`,
+    },
+  };
+}
+
 function hasArchivedFlag(metadata: string | undefined): boolean {
   if (!metadata) return false;
   try {

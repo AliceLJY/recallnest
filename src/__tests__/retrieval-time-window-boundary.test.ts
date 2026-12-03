@@ -165,7 +165,7 @@ describe("疑似 bug（it.failing：现状失败即为通过，修好后会转�
     expect(await search(store, { after: "last 7 days" })).toEqual([recent.id]);
   });
 
-  it.failing("查询正文里的「最近30天」应在候选截断之前过滤：前 20 条全是旧的也要找到窗口里那条", async () => {
+  it("查询正文里的「最近30天」应在候选截断之前过滤：前 20 条全是旧的也要找到窗口里那条", async () => {
     // 现状：vectorOnlyRetrieval 先 store.vectorSearch 截到 ≤ 20 条，再按正文时间词过滤，结果为空。
     const store = tempStore();
     const now = Date.now();
@@ -173,6 +173,18 @@ describe("疑似 bug（it.failing：现状失败即为通过，修好后会转�
     const recent = row(now - 3 * DAY, 40, 0.93);
     await put(store, [...oldCrowd, recent]);
     expect(await search(store, { query: "最近30天 部署流程" })).toEqual([recent.id]);
+  });
+
+  it("hybrid 模式同理：前 20 条全是旧的，正文「最近30天」也要找到窗口里那条", async () => {
+    const store = tempStore();
+    const now = Date.now();
+    const oldCrowd = Array.from({ length: 20 }, (_, i) => row(now - 400 * DAY, i + 1, 0.99 - i * 0.002));
+    const recent = row(now - 3 * DAY, 40, 0.93);
+    await put(store, [...oldCrowd, recent]);
+    const results = await createRetriever(store, embedder, { ...CONFIG, mode: "hybrid" }).retrieve({
+      query: "最近30天 部署流程", limit: 20, source: "auto-recall",
+    });
+    expect(results.map(r => r.entry.id)).toEqual([recent.id]);
   });
 
   it("对照：同样的库，用显式 after 就找得到（体检 #10 修的那条路）", async () => {
