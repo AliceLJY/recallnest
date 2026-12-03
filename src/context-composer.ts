@@ -283,11 +283,14 @@ export async function composeLightResumeContext(
 
   // 3. Top stable memories (fill remaining budget)
   if (stableResults.length > 0 && tokensUsed < LIGHT_TOKEN_BUDGET - 40) {
-    const pinTexts = new Set(pinAssets.map(p => (p.summary || p.title).toLowerCase()));
+    // Skip memories already shown as a pin: same memory id, or the same text. Pin summaries are the
+    // whitespace-collapsed text cut to 240 chars, so both sides go through one normalisation and length.
+    const dedupKey = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase().slice(0, 100);
+    const pinMemoryIds = new Set(pinAssets.map(p => p.source?.memoryId).filter(Boolean));
+    const pinTexts = new Set(pinAssets.map(p => dedupKey(p.summary || p.title)));
     for (const r of stableResults) {
       if (tokensUsed >= LIGHT_TOKEN_BUDGET - 40) break;
-      const textLower = r.entry.text.toLowerCase().slice(0, 100);
-      if (pinTexts.has(textLower)) continue;
+      if (pinMemoryIds.has(r.entry.id) || pinTexts.has(dedupKey(r.entry.text))) continue;
       const line = `- ${cleanText(r.entry.text, LIGHT_MEMORY_CHAR_LIMIT)}`;
       parts.push(line);
       tokensUsed += estimateTokens(line);

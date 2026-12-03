@@ -268,7 +268,7 @@ describe("light 模式 pin 去重", () => {
     expect(out.text.split("Deploy order:").length - 1).toBe(1);
   });
 
-  it.failing("超过 100 字的 pin 与记忆正文完全相同时也应只出一次", async () => {
+  it("超过 100 字的 pin 与记忆正文完全相同时也应只出一次", async () => {
     // 现状：pinTexts 存 pin 全文，比对的却是 r.entry.text.toLowerCase().slice(0, 100)，两边长度不同，永远对不上。
     const text = "Deploy order for every RecallNest release: run the full bun test suite, wait for zero failures, "
       + "then push only to origin and never to upstream.";
