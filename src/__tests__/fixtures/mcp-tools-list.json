@@ -505,7 +505,7 @@
           "type": "string"
         },
         "before": {
-          "description": "Filter memories stored before this date (ISO format YYYY-MM-DD, or relative)",
+          "description": "Filter memories stored before this date (ISO format YYYY-MM-DD, or relative). A relative value means the start of that window: before '最近7天' keeps memories from 7+ days ago and leaves out the last 7 days.",
           "type": "string"
         },
         "graph": {
