@@ -131,9 +131,10 @@ export function extractHeuristic(text: string): AutoCaptureItem[] {
   const hasCJK = /[\u4e00-\u9fff\u3040-\u309f\u30a0-\u30ff\uac00-\ud7af]/.test(text);
   const minSentenceLen = hasCJK ? 6 : 15;
 
-  // 英文句点只有后面跟空白或到结尾才算句子边界：版本号（1.4.4）、小数、域名（fly.io）、文件名里的点不切。
+  // 英文句点后紧跟 ASCII 字母或数字时不算句子边界：版本号（1.4.4）、小数、域名（fly.io）、文件名里的点不切；
+  // 后跟空白、结尾、中文、引号、括号、其他标点照旧切。连续句点（...）作一组看最后一个点后面是什么。
   const sentences = text
-    .split(/(?:[!?。！？\n]|\.+(?=\s|$))+/)
+    .split(/(?:[!?。！？\n]|\.+(?![.A-Za-z0-9]))+/)
     .map((s) => s.trim())
     .filter((s) => s.length > minSentenceLen);
 

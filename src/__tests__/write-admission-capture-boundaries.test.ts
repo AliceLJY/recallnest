@@ -162,4 +162,24 @@ describe("capture-heuristic：中英混排与切句", () => {
     const items = extractHeuristic("今天天气很好，适合出门。我喜欢每天早上跑步锻炼身体！明天再说");
     expect(items.map((i) => i.text)).toEqual(["我喜欢每天早上跑步锻炼身体"]);
   });
+
+  it("句点后直接跟中文仍切句：决定与偏好各出一条", () => {
+    const items = extractHeuristic("I decided to use bun for tests.我喜欢每天早上跑步锻炼身体");
+    expect(items.map((i) => [i.text, i.category])).toEqual([
+      ["I decided to use bun for tests", "events"],
+      ["我喜欢每天早上跑步锻炼身体", "preferences"],
+    ]);
+  });
+
+  it("句点后跟闭引号仍切句", () => {
+    const items = extractHeuristic('We decided to use bun for tests." I prefer short commit messages always');
+    expect(items.map((i) => i.category)).toEqual(["events", "preferences"]);
+    expect(items[0].text).toBe("We decided to use bun for tests");
+  });
+
+  it("句点后跟右括号仍切句", () => {
+    const items = extractHeuristic("(We decided to use bun for tests.) I prefer short commit messages always");
+    expect(items.map((i) => i.category)).toEqual(["events", "preferences"]);
+    expect(items[0].text).toBe("(We decided to use bun for tests");
+  });
 });
