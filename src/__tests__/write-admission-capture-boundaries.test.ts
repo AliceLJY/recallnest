@@ -17,7 +17,7 @@ import { MemoryStore } from "../store.js";
  *   - 一个「全家福」表情由 7 个 code point 组成，按 7 单位计；
  *   - 经 persistMemory 的超长文本：4000 字收、4001 字整次抛错不落库，先折叠空白再量长度；
  *   - capture-heuristic 的显著性门槛按 UTF-16 长度计，与准入口径不一致（疑似 bug，it.failing）；
- *   - 句子按「.」切开会把版本号切断（疑似 bug，it.failing）；
+ *   - 句子按「.」切开会把版本号切断（2026-12-03 已修：句点后跟空白或到结尾才切）；
  *   - 中英混排时英文句子的最短长度门槛跟着降到 6、纠正信号吞掉下一句等现状。
  */
 
@@ -139,10 +139,32 @@ describe("capture-heuristic：中英混排与切句", () => {
     expect(items[0].text).toBe("不对，应该是周三开会. 我喜欢早上开会而不是下午");
   });
 
-  it.failing("决定里带版本号时，抽出来的正文保留完整版本号", () => {
-    // 现状：句子按 [.!?。！？\n] 切，「1.4.4」被切成「…to 1」「4」「4 for…」，记下的决定只剩「pin bun to 1」。
+  it("决定里带版本号时，抽出来的正文保留完整版本号", () => {
+    // 2026-12-03 修复前：句子按 [.!?。！？\n] 切，「1.4.4」被切成「…to 1」「4」「4 for…」，记下的决定只剩「pin bun to 1」。
     const items = extractHeuristic("I decided to pin bun to 1.4.4 for the whole team today");
     expect(items).toHaveLength(1);
     expect(items[0].text).toContain("1.4.4");
+  });
+
+  it("小数、域名、文件名里的点不切句", () => {
+    expect(extractHeuristic("I decided to set the ratio to 0.75 for all new jobs").map((i) => i.text))
+      .toEqual(["I decided to set the ratio to 0.75 for all new jobs"]);
+    expect(extractHeuristic("We decided to deploy the api service on fly.io from now on").map((i) => i.text))
+      .toEqual(["We decided to deploy the api service on fly.io from now on"]);
+    expect(extractHeuristic("I decided to keep all settings in config.json for this repo").map((i) => i.text))
+      .toEqual(["I decided to keep all settings in config.json for this repo"]);
+  });
+
+  it("句点后跟空白或到结尾仍是句子边界：两句照旧切成两句", () => {
+    const items = extractHeuristic("I decided to use bun for tests. I prefer short commit messages always.");
+    expect(items.map((i) => [i.text, i.category])).toEqual([
+      ["I decided to use bun for tests", "events"],
+      ["I prefer short commit messages always", "preferences"],
+    ]);
+  });
+
+  it("中文句号切句行为不变", () => {
+    const items = extractHeuristic("今天天气很好，适合出门。我喜欢每天早上跑步锻炼身体！明天再说");
+    expect(items.map((i) => i.text)).toEqual(["我喜欢每天早上跑步锻炼身体"]);
   });
 });

@@ -131,8 +131,9 @@ export function extractHeuristic(text: string): AutoCaptureItem[] {
   const hasCJK = /[\u4e00-\u9fff\u3040-\u309f\u30a0-\u30ff\uac00-\ud7af]/.test(text);
   const minSentenceLen = hasCJK ? 6 : 15;
 
+  // 英文句点只有后面跟空白或到结尾才算句子边界：版本号（1.4.4）、小数、域名（fly.io）、文件名里的点不切。
   const sentences = text
-    .split(/[.!?。！？\n]+/)
+    .split(/(?:[!?。！？\n]|\.+(?=\s|$))+/)
     .map((s) => s.trim())
     .filter((s) => s.length > minSentenceLen);
 
