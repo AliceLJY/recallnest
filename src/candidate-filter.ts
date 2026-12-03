@@ -41,6 +41,12 @@ export interface ValidityOptions {
   validAt?: number;
   /** Keep expired rows (demoted) instead of dropping them. */
   includeExpired?: boolean;
+  /**
+   * search_memory's includeArchived. A superseded / archived row's validUntil marks the end of its
+   * validity interval (written when it was replaced), not an expiry reminder — so with includeArchived
+   * those rows are not dropped for it (复核 #4). Point-in-time (validAt) queries still honour it.
+   */
+  includeArchived?: boolean;
 }
 
 /**
@@ -52,13 +58,14 @@ export function validityVerdict(
   timestamp: number,
   options: ValidityOptions & { now: number },
 ): "keep" | "demote" | "drop" {
-  const { validAt, includeExpired, now } = options;
+  const { validAt, includeExpired, includeArchived, now } = options;
   const evo = parseEvolution(metadata, timestamp);
   if (validAt != null) {
     if (evo.validFrom > validAt) return "drop"; // not yet valid
     if (evo.validUntil != null && evo.validUntil < validAt) return includeExpired ? "demote" : "drop";
     return "keep";
   }
+  if (includeArchived && evo.status !== "active" && evo.status !== "pending_review") return "keep";
   if (evo.validUntil != null && evo.validUntil < now) return includeExpired ? "demote" : "drop";
   return "keep";
 }
@@ -166,7 +173,7 @@ export function candidateAcceptor(
   return (entry) => {
     if (!includeArchived && (hasArchivedFlag(entry.metadata) || !isActiveMemory(entry.metadata))) return false;
     if (checkPool && !matchesPoolCriteria(entry, criteria)) return false;
-    if (validity && validityVerdict(entry.metadata, entry.timestamp, { ...validity, now: Date.now() }) === "drop") {
+    if (validity && validityVerdict(entry.metadata, entry.timestamp, { ...validity, includeArchived, now: Date.now() }) === "drop") {
       return false;
     }
     return true;

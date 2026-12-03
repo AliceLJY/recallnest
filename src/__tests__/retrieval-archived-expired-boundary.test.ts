@@ -199,7 +199,7 @@ describe("trigger 召回带进来的宿主同样要过这几道", () => {
 });
 
 describe("疑似 bug（it.failing：现状失败即为通过，修好后会转红）", () => {
-  it.failing("includeArchived 应带回经 buildSupersedeMetadata 被取代的行（参数说明：also return archived/superseded）", async () => {
+  it("includeArchived 应带回经 buildSupersedeMetadata 被取代的行（参数说明：also return archived/superseded）", async () => {
     // 现状：buildSupersedeMetadata 同时写 status=superseded 与 validUntil=Date.now()，
     // includeArchived 过了状态那道，又被 filterByValidity 当成已过期丢掉，只有再加 includeExpired 才回来。
     const store = tempStore();

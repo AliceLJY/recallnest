@@ -384,7 +384,7 @@ function clamp01(value: number, fallback: number): number {
 function filterByValidity(
   results: RetrievalResult[],
   now: number,
-  options: { validAt?: number; includeExpired?: boolean },
+  options: { validAt?: number; includeExpired?: boolean; includeArchived?: boolean },
 ): RetrievalResult[] {
   // Point-in-time query (validAt) or relative to now; expired rows are dropped, or demoted 80% with includeExpired.
   // The same verdict already ran in the store loop (candidateAcceptor) before the candidate cut.
@@ -971,6 +971,7 @@ export class MemoryRetriever {
       results = filterByValidity(results, Date.now(), {
         validAt: context.validAt,
         includeExpired: context.includeExpired,
+        includeArchived: context.includeArchived,
       });
     }
 
