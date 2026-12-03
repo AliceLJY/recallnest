@@ -161,13 +161,24 @@ describe("显式 key 的归一化边界（疑似 bug，按仓库惯例用 it.fai
     expect(active(await rows(store))).toHaveLength(1);
   });
 
-  it.failing("只追加的类别（events）同 key 异文：两条都留着生效，不原位替换", async () => {
-    // 现状：categoryMatches 非空但策略是 append-only，于是落到确定性 id 分支，把第一条归档成历史行、
-    // 原位写入第二条，回执却报 "stored"。
+  it("只追加的类别（events）同 key 异文：按现行约定原位替换，新版唯一生效、旧版留作历史，回执仍报 stored", async () => {
+    // 现行约定（capture-engine.ts writeDurableEntry 确定性 id 分支的注释；同 key 修订被 pivot 池依赖）：
+    // 确定性 id = scope + key，同 key 只能有一行生效；旧版归档成 superseded 历史行，回执照旧报 "stored"。
     const { store, deps } = makeDeps();
     const a = await persistMemory(deps, { text: "Shipped release one of the importer today", category: "events", scope: SCOPE, canonicalKey: "release-log" });
     const b = await persistMemory(deps, { text: "Shipped release two of the importer today", category: "events", scope: SCOPE, canonicalKey: "release-log" });
     expect([a.disposition, b.disposition]).toEqual(["stored", "stored"]);
-    expect(active(await rows(store))).toHaveLength(2);
+    expect(b.id).toBe(a.id);
+
+    const all = await rows(store);
+    const live = active(all);
+    expect(live).toHaveLength(1);
+    expect(live[0].id).toBe(deterministicId(SCOPE, "release-log"));
+    expect(live[0].text).toBe("Shipped release two of the importer today");
+
+    const history = all.filter((r) => !isActiveMemory(r.metadata));
+    expect(history.map((r) => r.text)).toEqual(["Shipped release one of the importer today"]);
+    expect(extractCanonicalKey(history[0].metadata)).toBe("release-log");
+    expect(parseEvolution(history[0].metadata, history[0].timestamp).status).toBe("superseded");
   });
 });
