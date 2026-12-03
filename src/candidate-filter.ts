@@ -97,7 +97,9 @@ export function matchesPoolCriteria(
 function parseTimeBound(value: string): number | undefined {
   const ms = new Date(value).getTime();
   if (ms) return ms;
-  const relative = parseTemporalQuery(value).constraint;
+  // Normalise whitespace first: collapse runs, and drop spaces next to CJK so 「最近 7 天」 reads as 「最近7天」.
+  const compact = value.trim().replace(/\s+/g, " ").replace(/ ?([\u4e00-\u9fff]) ?/g, "$1");
+  const relative = parseTemporalQuery(compact).constraint;
   return relative?.startMs || relative?.endMs || undefined;
 }
 

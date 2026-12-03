@@ -154,6 +154,27 @@ describe("查询正文里的相对时间词", () => {
   });
 });
 
+describe("after / before 的相对写法边界", () => {
+  it("中间带空格的相对写法也认：「最近 7 天」「last  7  days」", async () => {
+    const store = tempStore();
+    const now = Date.now();
+    const recent = row(now - DAY, 1);
+    const old = row(now - 8 * DAY, 2);
+    await put(store, [recent, old]);
+    expect(await search(store, { after: "最近 7 天" })).toEqual([recent.id]);
+    expect(await search(store, { after: "last  7  days" })).toEqual([recent.id]);
+  });
+
+  it("before 用相对写法取窗口起点：before「最近7天」= 7 天前及更早，最近 7 天的反而被排除", async () => {
+    const store = tempStore();
+    const now = Date.now();
+    const recent = row(now - 3 * DAY, 1);
+    const old = row(now - 10 * DAY, 2);
+    await put(store, [recent, old]);
+    expect(await search(store, { before: "最近7天" })).toEqual([old.id]);
+  });
+});
+
 describe("疑似 bug（it.failing：现状失败即为通过，修好后会转红）", () => {
   it("after 传「last 7 days」应当生效（search_memory 参数说明里承诺的写法）", async () => {
     // 现状：explicitTimeRange 用 new Date("last 7 days")，得 NaN，整个过滤被丢掉，8 天前的也回来了。

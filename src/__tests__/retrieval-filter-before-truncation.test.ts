@@ -376,6 +376,20 @@ describe("search_memory passes topicTag / after / before to the retriever's pool
     expect(tagOut.match(/旧部署记录 \d+/g)?.length).toBe(2);
   });
 
+  it("after later than before: still no results, but the output says the window is empty", async () => {
+    const store = tempStore();
+    await put(store, [row({ vector: unit(1, 0.9), timestamp: Date.parse("2026-06-01T00:00:00Z"), text: "部署记录：滚动更新" })]);
+    const search = searchTool(store);
+
+    const out = await search({ query: "部署", limit: 3, scope: "memory:pivot", after: "2026-11-30", before: "2026-01-01" });
+    expect(out).not.toContain("部署记录：滚动更新");
+    expect(out).toContain("区间为空");
+
+    const ok = await search({ query: "部署", limit: 3, scope: "memory:pivot", after: "2026-01-01", before: "2026-11-30" });
+    expect(ok).toContain("部署记录：滚动更新");
+    expect(ok).not.toContain("区间为空");
+  });
+
   it("after/before written in a form that cannot be parsed are reported in the output, not silently dropped", async () => {
     const store = tempStore();
     await put(store, [row({ vector: unit(1, 0.9), text: "部署记录：滚动更新" })]);

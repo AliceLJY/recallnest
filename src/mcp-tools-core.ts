@@ -410,7 +410,7 @@ registerTool(
     profile: z.enum(["default", "writing", "debug", "fact-check"]).optional().describe("Retrieval profile"),
     render: z.enum(["verbatim", "highlight"]).default("verbatim").optional().describe("Result rendering mode: verbatim (default, original order) or highlight (reorder by contextual relevance to query)"),
     after: z.string().optional().describe("Filter memories stored after this date (ISO format YYYY-MM-DD, or relative like '最近30天', 'last 7 days')"),
-    before: z.string().optional().describe("Filter memories stored before this date (ISO format YYYY-MM-DD, or relative)"),
+    before: z.string().optional().describe("Filter memories stored before this date (ISO format YYYY-MM-DD, or relative). A relative value means the start of that window: before '最近7天' keeps memories from 7+ days ago and leaves out the last 7 days."),
     graph: z.boolean().default(false).optional().describe("Enable KG graph traversal (PPR) for relationship-aware search. Use when query involves entity relationships (e.g. 'what tools does Alice use', 'Bob的朋友')."),
     includeArchived: z.boolean().default(false).optional().describe("When true, also return archived/superseded/consolidated memories (default: only active)"),
     detail_level: z.enum(["brief", "normal", "full", "adaptive"]).default("normal").optional()
@@ -626,6 +626,11 @@ registerTool(
       sections.push(
         unparsedBounds.map(b => `⚠️ ${b.param} '${b.value}' 未识别，未按它做时间过滤（支持 YYYY-MM-DD 或「最近30天」「last 7 days」这类写法）。`).join("\n"),
       );
+    }
+    // after 晚于 before：区间为空，结果照旧为空，但要说出来，别让调用方以为库里没有。
+    const parsedWindow = explicitTimeRange(after, before);
+    if (parsedWindow?.startMs && parsedWindow.endMs && parsedWindow.startMs > parsedWindow.endMs) {
+      sections.push(`⚠️ after '${after}' 晚于 before '${before}'，时间区间为空，所以没有结果。`);
     }
 
     // P1-A: 显式 scope 0 命中 → 相近 scope 提示(拼写漂移最常见;只提示不改写)
