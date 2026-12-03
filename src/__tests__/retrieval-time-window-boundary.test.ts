@@ -155,7 +155,7 @@ describe("查询正文里的相对时间词", () => {
 });
 
 describe("疑似 bug（it.failing：现状失败即为通过，修好后会转红）", () => {
-  it.failing("after 传「last 7 days」应当生效（search_memory 参数说明里承诺的写法）", async () => {
+  it("after 传「last 7 days」应当生效（search_memory 参数说明里承诺的写法）", async () => {
     // 现状：explicitTimeRange 用 new Date("last 7 days")，得 NaN，整个过滤被丢掉，8 天前的也回来了。
     const store = tempStore();
     const now = Date.now();

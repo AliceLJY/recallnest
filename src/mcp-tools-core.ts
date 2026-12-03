@@ -15,7 +15,7 @@ import { buildSessionCheckpointResult } from "./session-engine.js";
 import { mirrorCheckpointWithDeadline } from "./checkpoint-mirror.js";
 import { formatCheckpointSaved, formatCheckpointSummary, formatResumeContext } from "./session-output.js";
 import { matchesTemporalConstraint } from "./temporal-parser.js";
-import { explicitTimeRange } from "./candidate-filter.js";
+import { explicitTimeRange, unparsedTimeBounds } from "./candidate-filter.js";
 import { buildManagedCheckpointObservation, buildManagedResumeObservation } from "./workflow-observation-managed.js";
 import { applyPivotWriteGuard } from "./pivot-write-guard.js";
 import { findSameKeyInOtherScopes, otherScopeWarning, recordSessionWrite } from "./revision-guard.js";
@@ -617,6 +617,14 @@ registerTool(
       sections.push(
         `ℹ️ Up to ${omittedInfo.count} more matching result(s) were capped by limit=${limit}. ` +
         `Raise \`limit\` (max 20) or refine the query to surface them.`
+      );
+    }
+
+    // after/before 写法解析不了（既不是日期也不是「最近30天」这类相对写法）时被忽略——说出来，别静默。
+    const unparsedBounds = unparsedTimeBounds(after, before);
+    if (unparsedBounds.length > 0) {
+      sections.push(
+        unparsedBounds.map(b => `⚠️ ${b.param} '${b.value}' 未识别，未按它做时间过滤（支持 YYYY-MM-DD 或「最近30天」「last 7 days」这类写法）。`).join("\n"),
       );
     }
 
