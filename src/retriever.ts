@@ -20,7 +20,7 @@ import { matchesScopeFilter } from "./scope-policy.js";
 import type { TriggerStore, TriggerHit } from "./trigger-store.js";
 import { extractBoundaryMetadata, isDurableMemoryScope, isTranscriptScope, resolveExcludedScopes } from "./memory-boundaries.js";
 import type { TraceCollector } from "./retrieval-trace.js";
-import { candidateAcceptor, matchesPoolCriteria, hasPoolCriteria, type CandidatePoolCriteria } from "./candidate-filter.js";
+import { candidateAcceptor, matchesPoolCriteria, hasPoolCriteria, validityVerdict, withQueryTimeWindow, type CandidatePoolCriteria } from "./candidate-filter.js";
 import { filterInterference } from "./rif.js";
 import { FrequencyTracker } from "./frequency-tracker.js";
 import { applyConfidenceWeight } from "./confidence-tracker.js";
@@ -384,37 +384,20 @@ function clamp01(value: number, fallback: number): number {
 function filterByValidity(
   results: RetrievalResult[],
   now: number,
-  options: { validAt?: number; includeExpired?: boolean },
+  options: { validAt?: number; includeExpired?: boolean; includeArchived?: boolean },
 ): RetrievalResult[] {
-  const { validAt, includeExpired } = options;
-  const checkTime = validAt ?? now;
-
-  return results.reduce<RetrievalResult[]>((acc, r) => {
-    const evo = parseEvolution(r.entry.metadata, r.entry.timestamp);
-
-    // Point-in-time query: skip memories not yet valid or already expired at checkTime
-    if (validAt != null) {
-      if (evo.validFrom > checkTime) return acc; // not yet valid
-      if (evo.validUntil != null && evo.validUntil < checkTime) {
-        if (!includeExpired) return acc;
-        // Include but demote 80%
-        acc.push({ ...r, score: r.score * 0.2 });
-        return acc;
-      }
-      acc.push(r);
-      return acc;
-    }
-
-    // Default: check if expired relative to now
-    if (evo.validUntil != null && evo.validUntil < now) {
-      if (!includeExpired) return acc;
-      acc.push({ ...r, score: r.score * 0.2 });
-      return acc;
-    }
-
-    acc.push(r);
+  // Point-in-time query (validAt) or relative to now; expired rows are dropped, or demoted 80% when
+  // includeExpired / includeArchived lets them through. This is the only place the 80% demotion happens
+  // (the store-loop acceptor only drops). Demoted rows are re-ranked so they sit behind live rows.
+  let demoted = false;
+  const kept = results.reduce<RetrievalResult[]>((acc, r) => {
+    const verdict = validityVerdict(r.entry.metadata, r.entry.timestamp, { ...options, now });
+    if (verdict === "drop") return acc;
+    if (verdict === "demote") demoted = true;
+    acc.push(verdict === "demote" ? { ...r, score: r.score * 0.2 } : r);
     return acc;
   }, []);
+  return demoted ? kept.sort((a, b) => b.score - a.score) : kept;
 }
 
 /** P0.1: Short query detection — ≤ 4 tokens (CJK chars count as 1 token each). */
@@ -640,10 +623,14 @@ function extractEntitiesFromResults(results: RetrievalResult[]): string[] {
     .map(([entity]) => entity);
 }
 
-function poolCriteriaOf(context: Pick<RetrievalContext, "topicTag" | "timeRange">): CandidatePoolCriteria {
+function poolCriteriaOf(
+  context: Pick<RetrievalContext, "topicTag" | "timeRange" | "validAt" | "includeExpired">,
+): CandidatePoolCriteria {
   return {
     ...(context.topicTag ? { topicTag: context.topicTag } : {}),
     ...(context.timeRange ? { timeRange: context.timeRange } : {}),
+    // F3 validity is checked before the candidate cut too (expired rows used to take the slots, 复核 #2)
+    validity: { validAt: context.validAt, includeExpired: context.includeExpired },
   };
 }
 
@@ -988,6 +975,7 @@ export class MemoryRetriever {
       results = filterByValidity(results, Date.now(), {
         validAt: context.validAt,
         includeExpired: context.includeExpired,
+        includeArchived: context.includeArchived,
       });
     }
 
@@ -1283,11 +1271,13 @@ export class MemoryRetriever {
     minScoreOverride?: number,
     excludeScopes?: string[],
     exactTokenSupplement = false,
-    pool: CandidatePoolCriteria = {},
+    poolIn: CandidatePoolCriteria = {},
   ): Promise<RetrievalResult[]> {
     // Temporal reasoning for vector-only mode
     const temporal = parseTemporalQuery(query);
     const searchQuery = temporal.constraint ? temporal.cleanedQuery : query;
+    // The query's own time window is checked before the store's candidate cut, like explicit after/before.
+    const pool = withQueryTimeWindow(poolIn, temporal.constraint);
 
     trace?.startStage("vector_search", 0);
     const queryVector = await this.embedder.embedQuery(searchQuery);
@@ -1383,7 +1373,7 @@ export class MemoryRetriever {
     graph?: boolean,
     minScoreOverride?: number,
     excludeScopes?: string[],
-    pool: CandidatePoolCriteria = {},
+    poolIn: CandidatePoolCriteria = {},
   ): Promise<RetrievalResult[]> {
     // Adaptive pool: widen candidate pool for aggregation queries ("how many", "all the")
     const multiplier = (this.config.adaptivePoolMultiplier ?? 1) > 1 && isAggregationQuery(query)
@@ -1397,6 +1387,8 @@ export class MemoryRetriever {
     // Temporal reasoning: extract time constraint and clean query for semantic search
     const temporal = parseTemporalQuery(query);
     const searchQuery = temporal.constraint ? temporal.cleanedQuery : query;
+    // The query's own time window is checked before the candidate cut, like explicit after/before.
+    const pool = withQueryTimeWindow(poolIn, temporal.constraint);
 
     // Compute query embedding once, reuse for vector search + reranking
     const queryVector = await this.embedder.embedQuery(searchQuery);

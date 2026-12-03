@@ -214,7 +214,10 @@ describe("topicTag and explicit time window filter the pool, not the cut result"
 
   it("explicitTimeRange keeps the old after/before parsing rules", () => {
     expect(explicitTimeRange()).toBeUndefined();
-    expect(explicitTimeRange("最近30天")).toBeUndefined();
+    // Relative phrases (promised by search_memory's `after` description) now parse to the window start.
+    const recent30 = explicitTimeRange("最近30天")!.startMs!;
+    expect(Math.abs(recent30 - (Date.now() - 30 * 86_400_000))).toBeLessThan(60_000);
+    expect(explicitTimeRange("not a date")).toBeUndefined();
     expect(explicitTimeRange("2026-01-01")).toMatchObject({ type: "after", startMs: Date.parse("2026-01-01") });
     expect(explicitTimeRange(undefined, "2026-01-01")).toMatchObject({ type: "before", endMs: Date.parse("2026-01-01") });
     expect(explicitTimeRange("2026-01-01", "2026-02-01")).toMatchObject({ type: "range" });
@@ -371,5 +374,34 @@ describe("search_memory passes topicTag / after / before to the retriever's pool
     // topicTag no longer asks the retriever for limit×3 (that over-ask returned up to 3× the hits asked for).
     const tagOut = await search({ query: "部署", limit: 2, scope: "memory:pivot", topicTag: "deploy", detail_level: "brief" });
     expect(tagOut.match(/旧部署记录 \d+/g)?.length).toBe(2);
+  });
+
+  it("after later than before: still no results, but the output says the window is empty", async () => {
+    const store = tempStore();
+    await put(store, [row({ vector: unit(1, 0.9), timestamp: Date.parse("2026-06-01T00:00:00Z"), text: "部署记录：滚动更新" })]);
+    const search = searchTool(store);
+
+    const out = await search({ query: "部署", limit: 3, scope: "memory:pivot", after: "2026-11-30", before: "2026-01-01" });
+    expect(out).not.toContain("部署记录：滚动更新");
+    expect(out).toContain("区间为空");
+
+    const ok = await search({ query: "部署", limit: 3, scope: "memory:pivot", after: "2026-01-01", before: "2026-11-30" });
+    expect(ok).toContain("部署记录：滚动更新");
+    expect(ok).not.toContain("区间为空");
+  });
+
+  it("after/before written in a form that cannot be parsed are reported in the output, not silently dropped", async () => {
+    const store = tempStore();
+    await put(store, [row({ vector: unit(1, 0.9), text: "部署记录：滚动更新" })]);
+    const search = searchTool(store);
+
+    const bad = await search({ query: "部署", limit: 3, scope: "memory:pivot", after: "sometime soon" });
+    expect(bad).toContain("部署记录：滚动更新");
+    expect(bad).toContain("after 'sometime soon'");
+
+    // Relative phrases promised by the parameter description parse, so no notice.
+    const ok = await search({ query: "部署", limit: 3, scope: "memory:pivot", after: "last 7 days" });
+    expect(ok).toContain("部署记录：滚动更新");
+    expect(ok).not.toContain("未识别");
   });
 });
