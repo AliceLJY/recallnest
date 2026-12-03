@@ -283,14 +283,21 @@ export async function composeLightResumeContext(
 
   // 3. Top stable memories (fill remaining budget)
   if (stableResults.length > 0 && tokensUsed < LIGHT_TOKEN_BUDGET - 40) {
-    // Skip memories already shown as a pin: same memory id, or the same text. Pin summaries are the
-    // whitespace-collapsed text cut to 240 chars, so both sides go through one normalisation and length.
-    const dedupKey = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase().slice(0, 100);
+    // Skip memories already shown as a pin. A pin that knows its memory id is matched by id only (two
+    // memories can share a long opening). Only a pin without one falls back to text: the memory, normalised
+    // (whitespace collapsed, lower-cased), starts with the pin's whole summary — a summary is the
+    // normalised text cut to 240 chars with a trailing "...", which is dropped before comparing.
+    const norm = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
     const pinMemoryIds = new Set(pinAssets.map(p => p.source?.memoryId).filter(Boolean));
-    const pinTexts = new Set(pinAssets.map(p => dedupKey(p.summary || p.title)));
+    const pinTextPrefixes = pinAssets
+      .filter(p => !p.source?.memoryId)
+      .map(p => norm(p.summary || p.title).replace(/(\.\.\.|…)$/, ""))
+      .filter(Boolean);
     for (const r of stableResults) {
       if (tokensUsed >= LIGHT_TOKEN_BUDGET - 40) break;
-      if (pinMemoryIds.has(r.entry.id) || pinTexts.has(dedupKey(r.entry.text))) continue;
+      if (pinMemoryIds.has(r.entry.id)) continue;
+      const textNorm = norm(r.entry.text);
+      if (pinTextPrefixes.some(prefix => textNorm.startsWith(prefix))) continue;
       const line = `- ${cleanText(r.entry.text, LIGHT_MEMORY_CHAR_LIMIT)}`;
       parts.push(line);
       tokensUsed += estimateTokens(line);

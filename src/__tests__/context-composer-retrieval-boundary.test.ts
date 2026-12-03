@@ -280,4 +280,35 @@ describe("light 模式 pin 去重", () => {
     }, {});
     expect(out.text.split("Deploy order for every").length - 1).toBe(1);
   });
+
+  // 两条不同记忆前 100 字相同、后面不同：pin 了一条，另一条不能被当成重复吞掉。
+  const SHARED_HEAD = "Release checklist shared by both notes: run the full bun test suite, wait for zero failures and then, once green, ";
+  const textA = `${SHARED_HEAD}push only to origin and never to upstream.`;
+  const textB = `${SHARED_HEAD}tag the release and write the changelog entry.`;
+
+  it("前 100 字相同的两条记忆，pin 了 A（带 source.memoryId），B 仍在 light 输出里", async () => {
+    expect(SHARED_HEAD.length).toBeGreaterThanOrEqual(100);
+    const pinA = {
+      path: "/nonexistent/pin-a.md", id: "pin-a", type: "pinned-memory" as const, title: "Pinned A",
+      summary: textA, tags: [], createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z",
+      source: { memoryId: "a", scope: "memory:agent", timestamp: 0, metadata: {} },
+    };
+    const out = await composeLightResumeContext({
+      retriever: recordingRetriever([], [result("a", textA), result("b", textB)]).retriever,
+      checkpointStore: { async getLatest() { return null; } },
+      listPins: () => [pinA],
+    }, {});
+    expect(out.text).toContain("tag the release");
+    expect(out.text.split("push only to origin").length - 1).toBe(1);
+  });
+
+  it("没有 memoryId 的 pin 走文本兜底时，前 100 字相同的另一条也不被吞掉", async () => {
+    const out = await composeLightResumeContext({
+      retriever: recordingRetriever([], [result("a", textA), result("b", textB)]).retriever,
+      checkpointStore: { async getLatest() { return null; } },
+      listPins: () => [pin(textA)],
+    }, {});
+    expect(out.text).toContain("tag the release");
+    expect(out.text.split("push only to origin").length - 1).toBe(1);
+  });
 });
