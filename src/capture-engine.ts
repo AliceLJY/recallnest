@@ -802,7 +802,7 @@ async function writeDurableEntryInner(
   // only scans the most recent CANONICAL_SCAN_LIMIT rows, so any canonical row older than that
   // window lands on this path. Look it up by id directly, which no scan limit can hide.
   const targetId = params.canonicalKey
-    ? deterministicId(params.scope, params.canonicalKey)
+    ? durableEntryId(params.scope, params.canonicalKey)
     : undefined;
   let metadataForStore = params.metadata;
   let supersededPrevious = false;
@@ -909,6 +909,14 @@ async function writeDurableEntryInner(
     disposition: params.promotedFrom ? "promoted" : "stored",
     supersededPrevious,
   };
+}
+
+/**
+ * 带 canonicalKey 的 durable 行落库时的 id（writeDurableEntry 的 store() 用它）。
+ * persistMemory 在落库前要引用新行 id（A-2 给旧行写 supersededBy、排除自己）时也用这一个，别另算。
+ */
+function durableEntryId(scope: string, canonicalKey: string): string {
+  return deterministicId(scope, canonicalKey);
 }
 
 type DurableWriteResult = Awaited<ReturnType<typeof writeDurableEntry>>;
@@ -1400,6 +1408,8 @@ export async function persistMemory(
   // old memory should be superseded.
   // Requires both vectorSearch (for candidate lookup) and LLM (for judgment).
   // Graceful fallback: if either is unavailable, skip detection entirely.
+  // 新行实际会落的 id（与 writeDurableEntry 同一来源）：A-2 写前向指针、A-2 / F2 排除自己都用它。
+  const newEntryId = durableEntryId(resolvedScope, canonicalKey);
   let supersededOldId: string | null = null; // HP-1: track for bidirectional link
   let supersededReason: string | null = null;
   if (
@@ -1413,7 +1423,7 @@ export async function persistMemory(
       // Only consider same-category, active memories as supersede targets
       const supersedeTargets = candidates.filter(
         c => c.entry.category === input.category &&
-             c.entry.id !== deterministicId(resolvedScope, input.text) &&
+             c.entry.id !== newEntryId &&
              isActiveMemory(c.entry.metadata),
       );
       if (supersedeTargets.length > 0) {
@@ -1424,7 +1434,7 @@ export async function persistMemory(
           // (SKIP  = identical → just dedup, handled by writeDurableEntry)
           if (decision.action === "MERGE") {
             const oldEntry = supersedeTargets[0].entry;
-            const supersededMeta = buildSupersedeMetadata(oldEntry.metadata, deterministicId(resolvedScope, input.text));
+            const supersededMeta = buildSupersedeMetadata(oldEntry.metadata, newEntryId);
             const marked = await deps.store.update(oldEntry.id, { metadata: supersededMeta });
             // HP-1: Track for bidirectional link — only when the old row was actually marked;
             // update() returns null when it was deleted meanwhile, and the new row must not point at it.
@@ -1447,7 +1457,7 @@ export async function persistMemory(
     try {
       const nearMatches = await deps.store.vectorSearch(vector, 6, 0.82, [resolvedScope]);
       const activeNear = nearMatches.filter(
-        c => c.entry.id !== deterministicId(resolvedScope, input.text) &&
+        c => c.entry.id !== newEntryId &&
              isActiveMemory(c.entry.metadata),
       );
       if (activeNear.length >= 5) {
