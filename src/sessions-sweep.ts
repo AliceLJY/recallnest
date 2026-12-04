@@ -55,6 +55,20 @@ export interface TranscriptFile {
   machine?: string;
 }
 
+/**
+ * `sessions ledger --session <id 或前缀>` 的候选收窄：同一场会话常在两处各有一份转录
+ * （~/.claude/projects 主目录一份 + ssh-<完整 id>/ 目录一份），按文件数会被数成两个。
+ * 候选全是同一个 sessionId 时只留一份（取最大、其次最新的那份，内容最全）；
+ * 有不同 sessionId 时原样返回，让调用方报「前缀不唯一」。
+ */
+export function narrowToSingleSession(files: TranscriptFile[]): TranscriptFile[] {
+  if (files.length <= 1) return files;
+  const ids = new Set(files.map((f) => f.sessionId));
+  if (ids.size !== 1) return files;
+  const best = files.slice().sort((a, b) => b.sizeBytes - a.sizeBytes || b.mtimeMs - a.mtimeMs)[0];
+  return [best];
+}
+
 export interface DiscoveryResult {
   files: TranscriptFile[];
   /** 本轮 stat 了多少个目录项 / 花了多少墙钟（数⑦） */

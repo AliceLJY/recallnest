@@ -3100,11 +3100,12 @@ sessionsCmd
     }
     const want = String(options.session).trim();
     const sinceMs = Date.now() - 45 * 86_400_000;
-    const find = (roots: import("./sessions-sweep.js").RootSpec[]) => discoverTranscripts(roots, { sinceMs }).files.filter((f) => f.sessionId === want || f.sessionId.startsWith(want));
+    const { narrowToSingleSession } = await import("./sessions-sweep.js");
+    const find = (roots: import("./sessions-sweep.js").RootSpec[]) => narrowToSingleSession(discoverTranscripts(roots, { sinceMs }).files.filter((f) => f.sessionId === want || f.sessionId.startsWith(want)));
     let hits = find(parseRootsOption(options.roots ?? "local"));
     if (hits.length === 0 && !options.roots) hits = find(truthRoots());
     if (hits.length !== 1) {
-      console.error(hits.length === 0 ? `❌ 近 45 天的转录里找不到 session ${want}` : `❌ session ${want} 对上 ${hits.length} 个转录，给完整 id：${hits.slice(0, 5).map((h) => h.sessionId).join(" ")}`);
+      console.error(hits.length === 0 ? `❌ 近 45 天的转录里找不到 session ${want}` : `❌ session ${want} 对上 ${new Set(hits.map((h) => h.sessionId)).size} 个不同会话，给完整 id：\n${hits.slice(0, 5).map((h) => `  ${h.sessionId}  ${h.path}`).join("\n")}`);
       process.exitCode = 2;
       return;
     }

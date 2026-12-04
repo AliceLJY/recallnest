@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { SessionDoc } from "../session-events.js";
-import { applyDecision, decide, DEFAULT_POLICY, discoverTranscripts, isTmpWorkdirTranscript, ledgerRelPath, SessionStateStore, sid8, stateKey, type TranscriptFile } from "../sessions-sweep.js";
+import { applyDecision, decide, DEFAULT_POLICY, discoverTranscripts, isTmpWorkdirTranscript, ledgerRelPath, narrowToSingleSession, SessionStateStore, sid8, stateKey, type TranscriptFile } from "../sessions-sweep.js";
 
 const MIN = 60_000;
 const NOW = Date.parse("2026-10-23T12:00:00.000Z");
@@ -191,5 +191,30 @@ describe("discoverTranscripts", () => {
     expect(r.files.find((f) => f.source === "kimi")?.sessionId).toBe("k1");
     expect(r.missingRoots).toEqual([join(root, "nope")]);
     expect(r.statCalls).toBeGreaterThan(0);
+  });
+});
+
+describe("narrowToSingleSession()", () => {
+  const id = "9bfa4ca1-83e7-4d68-a525-71e4a8dd212c";
+  const tf = (path: string, sessionId: string, sizeBytes: number, mtimeMs = NOW): TranscriptFile => ({ path, source: "cc", sessionId, mtimeMs, sizeBytes });
+  it("同一会话两份转录（主目录 + ssh-<id>/）收成一份，取较大的那份", () => {
+    const main = tf(`/p/-Users-x/${id}.jsonl`, id, 900);
+    const ssh = tf(`/p/-Users-x/ssh-${id}/${id}.jsonl`, id, 300);
+    expect(narrowToSingleSession([ssh, main])).toEqual([main]);
+  });
+  it("大小一样时取较新的", () => {
+    const a = tf("/a.jsonl", id, 500, NOW - MIN);
+    const b = tf("/b.jsonl", id, 500, NOW);
+    expect(narrowToSingleSession([a, b])).toEqual([b]);
+  });
+  it("前缀对上不同会话时原样返回，让调用方报不唯一", () => {
+    const a = tf("/a.jsonl", "9bfa4ca1-aaaa", 1);
+    const b = tf("/b.jsonl", "9bfa4ca1-bbbb", 1);
+    expect(narrowToSingleSession([a, b])).toHaveLength(2);
+  });
+  it("零个或一个候选原样返回", () => {
+    expect(narrowToSingleSession([])).toEqual([]);
+    const a = tf("/a.jsonl", id, 1);
+    expect(narrowToSingleSession([a])).toEqual([a]);
   });
 });
