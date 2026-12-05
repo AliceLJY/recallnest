@@ -621,18 +621,18 @@ RecallNest 脱胎于 [memory-lancedb-pro](https://github.com/CortexReach/memory-
 
 | 项目 | 说明 |
 |------|------|
-| [babel-memory](https://github.com/AliceLJY/babel-memory) | BM25 多语言预处理——27+ 种语言，零依赖 |
+| [babel-memory](https://github.com/AliceLJY/babel-memory) | BM25 多语言预处理——22 个语言代码，零依赖 |
 | content-alchemy *(private)* | 5 阶段 AI 写作管线 |
 | content-publisher *(private)* | 图片生成 + 排版 + 微信公众号发布 |
 | [wechat-ai-bridge](https://github.com/AliceLJY/wechat-ai-bridge) | 在微信中运行 Claude Code / Codex |
 | [telegram-ai-bridge](https://github.com/AliceLJY/telegram-ai-bridge) | Telegram Bot：Claude、Codex、Agy、Kimi |
-| [telegram-cli-bridge](https://github.com/AliceLJY/telegram-cli-bridge) | Telegram CLI 桥接 Gemini CLI |
-| [openclaw-tunnel](https://github.com/AliceLJY/openclaw-tunnel) | Docker ↔ 宿主机 CLI 桥接 |
+| [telegram-cli-bridge](https://github.com/AliceLJY/telegram-cli-bridge) | Telegram CLI 桥接 Gemini CLI *（已归档）* |
+| [openclaw-tunnel](https://github.com/AliceLJY/openclaw-tunnel) | Docker ↔ 宿主机 CLI 桥接 *（2026-09 已退役，仓库已归档）* |
 | openclaw-config *(private)* | OpenClaw Bot 配置与记忆备份 |
 | [digital-clone-skill](https://github.com/AliceLJY/digital-clone-skill) | 从语料构建数字分身 |
 | [claude-code-studio](https://github.com/AliceLJY/claude-code-studio) | Claude Code 多会话协作平台 |
-| [cc-genius](https://github.com/AliceLJY/cc-genius) | Web 版 Claude 客户端（PWA）—— 自托管，iPad 可用 |
-| [agent-nexus](https://github.com/AliceLJY/agent-nexus) | 一键安装：记忆 + 远程控制 |
+| [cc-genius](https://github.com/AliceLJY/cc-genius) | Web 版 Claude 客户端（PWA）—— 自托管，iPad 可用 *（已归档）* |
+| [agent-nexus](https://github.com/AliceLJY/agent-nexus) | 一键安装：记忆 + 远程控制 *（已归档）* |
 | cc-empire *(private)* | Claude Code 完整工作流脚手架 |
 
 </details>
