@@ -6,7 +6,7 @@
  *                                           retrieve() 出口才截到 1；下游「给全文」档 0.80
  *   RECALLNEST_TRIGGER_LENGTH_EXEMPT=true —— trigger 那一路走完前置环节、不做长度归一，与正文那一路取大
  *
- * 编号对应 plan §四.3。每条都做过反向验证（改坏对应的实现让它变红，还原即绿），记录在 CLAUDE.md 测试基线行。
+ * 编号对应 plan §四.3。每条都做过反向验证（改坏对应的实现让它变红，还原即绿），记录在 CLAUDE.md 测试基线行（该行 2026-12-07 移出，见 `git log -p -- CLAUDE.md`）。
  */
 import { afterEach, beforeEach, describe, expect, it, setSystemTime } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
