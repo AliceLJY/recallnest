@@ -16,6 +16,8 @@ import {
   recurrenceSignatures,
   SIGNATURE_INDEX_FILE,
   sigKey,
+  dropGenericHits,
+  ERROR_RECALL_MAX_PRIOR_SESSIONS,
 } from "../ledger-signatures.js";
 import { judgeEntry, judgeRecallLog, recallOutcomeFileName, type RecallOutcomeRecord } from "../recall-outcome.js";
 import * as recallOutcome from "../recall-outcome.js";
@@ -152,6 +154,32 @@ describe("报错召回脚本（PostToolUseFailure）", () => {
     expect(r.status).toBe(0);
     expect(r.stdout).toBe("");
     expect(existsSync(join(dataDir, RECALL_LOG_DIRNAME, recallLogFileName("c")))).toBe(false);
+  });
+  it("泛签名不推：之前出现超过 ERROR_RECALL_MAX_PRIOR_SESSIONS 场就静默，不超过照推；环境变量可调（2026-12-09）", () => {
+    const root = mkdtempSync(join(tmpdir(), "rn-recall-generic-"));
+    const sig = [...recurrenceSignatures(STORE_CASE_ERR).values()][0];
+    const mk = (n: number) => {
+      const ledgerDir = join(root, `ledgers-${n}`);
+      mkdirSync(join(ledgerDir, "2026-10"), { recursive: true });
+      for (let i = 0; i < n; i++) {
+        const sid = `aaaa${String(i).padStart(4, "0")}`;
+        writeFileSync(join(ledgerDir, "2026-10", `${sid}.md`), `---\nsession: ${sid}-0000-4000-8000-000000000001\nsource: cc\nended: "2026-10-${String(10 + i).padStart(2, "0")}T10:00:00.000Z"\n---\n\n# 第 ${i} 场\n\n## 报错（机器抽取，1 条）\n- tool #1: x ｜签名：${sig}\n`);
+      }
+      const dataDir = join(root, `data-${n}`);
+      mkdirSync(dataDir);
+      writeFileSync(join(dataDir, SIGNATURE_INDEX_FILE), JSON.stringify(buildSignatureIndex(ledgerDir)));
+      return dataDir;
+    };
+    const atLimit = runHook(mk(ERROR_RECALL_MAX_PRIOR_SESSIONS), { session_id: "cur", error: STORE_CASE_ERR });
+    expect(atLimit.stdout).toContain("additionalContext");
+    const over = mk(ERROR_RECALL_MAX_PRIOR_SESSIONS + 1);
+    const r = runHook(over, { session_id: "cur", error: STORE_CASE_ERR });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe("");
+    expect(existsSync(join(over, RECALL_LOG_DIRNAME, recallLogFileName("cur")))).toBe(false);
+    const raised = spawnSync("bun", ["run", join(repo, "scripts", "error-recall.ts"), "--data-dir", over], { input: JSON.stringify({ session_id: "cur", error: STORE_CASE_ERR }), encoding: "utf-8", env: { ...process.env, RECALLNEST_ERROR_RECALL_MAX_SESSIONS: "10" } });
+    expect(raised.stdout).toContain("additionalContext");
+    expect(dropGenericHits([{ refs: [1, 2] }, { refs: [1, 2, 3] }], 2)).toEqual([{ refs: [1, 2] }]);
   });
   it("同一场会话自己的账本不算「以前」", () => {
     const { dataDir } = setup();

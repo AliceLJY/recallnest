@@ -189,6 +189,20 @@ export function lookupSignatures(index: SignatureIndex, sigs: Map<string, string
   return out;
 }
 
+/**
+ * 报错召回不推的「泛签名」门槛：这个签名之前已在超过这么多场会话里出现过，就不往上下文里推（2026-12-09）。
+ * 实测（12-09 的索引）：682 种签名里 580 种只出现过 1 场；出现 6 场以上的 26 种几乎都是环境类
+ * （缺 PIL / docx / numpy 模块、soffice 没装）或工具参数写错（报错本身已说清怎么改），
+ * 10-23 至 12-09 的 625 次报错召回里约七成命中的是它们；反例「FileNotFoundError: … ''」一次带出 9 场无关会话。
+ * 只管报错召回钩子（scripts/error-recall.ts）；账本「疑似又踩」节照旧全列。可用 RECALLNEST_ERROR_RECALL_MAX_SESSIONS 调。
+ */
+export const ERROR_RECALL_MAX_PRIOR_SESSIONS = 5;
+
+/** 去掉之前出现场数超过门槛的命中（泛签名） */
+export function dropGenericHits<T extends { refs: readonly unknown[] }>(hits: T[], maxPriorSessions = ERROR_RECALL_MAX_PRIOR_SESSIONS): T[] {
+  return hits.filter((h) => h.refs.length <= maxPriorSessions);
+}
+
 /** 账本「疑似又踩（机器抽取）」节的行：签名、第几次、之前哪几场（最多列 3 场） */
 export function recurrenceLines(hits: Array<{ display: string; refs: SigRef[] }>): string[] {
   return hits.map((h) => {
