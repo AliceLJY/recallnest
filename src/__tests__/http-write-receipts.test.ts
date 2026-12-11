@@ -102,6 +102,17 @@ describe("/v1/pattern and /v1/case report what actually landed", () => {
     });
   }, 30_000);
 
+  it("case: the body reports triggersWritten (0 here: this harness has no trigger table); pattern bodies have no such field", async () => {
+    const h = harness();
+    const stored = await persistCaseMemory(h.deps, { ...CASE, triggers: ["开局全是碎片怎么办", "接续太吵那次"] });
+    expect(JSON.parse((await h.store.list([SCOPE], undefined, 100, 0, "exact"))[0].metadata).triggers)
+      .toEqual(["开局全是碎片怎么办", "接续太吵那次"]);
+    expect(buildStructuredWriteHttpResponse(stored).body.triggersWritten).toBe(0);
+
+    const pattern = await persistWorkflowPattern(h.deps, { ...PATTERN, scope: "project:http-receipt-test-pattern" });
+    expect("triggersWritten" in buildStructuredWriteHttpResponse(pattern).body).toBe(false);
+  }, 30_000);
+
   it("conflict is 200 stored:false; updated is 201 stored:true", () => {
     const base: StoredWorkflowPatternRecord = {
       ...PATTERN,
@@ -242,6 +253,8 @@ describe("handlers use the receipt functions", () => {
     ["handleCase", "buildStructuredWriteHttpResponse(stored)"],
     ["handlePromote", "buildPromoteHttpResponse(stored)"],
   ])("%s answers with %s", (name, call) => {
+    // handleCase 要带 trigger 侧表依赖（与 /v1/store 同一份），否则 body 里的 triggers 只进 metadata 副本
+    if (name === "handleCase") expect(handlerBody(name)).toContain("persistCaseMemory(defaultStoreDeps(), body)");
     const body = handlerBody(name);
     expect(body).toContain(call);
     expect(body).toContain("jsonResponse(response.body, response.status)");

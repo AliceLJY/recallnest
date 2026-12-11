@@ -207,6 +207,68 @@ describe("store_case handler", () => {
     expect(second[0]).toContain(row.id.slice(0, 8));
     expect(await h.rowCount(SCOPE)).toBe(1);
   }, 30_000);
+
+  // 2026-12-12：store_case 以前不收 triggers。12-11 存的一条 pivot case 用口语问法搜不到，
+  // 同 key 用 store_memory 带 triggers 再存一次才排到第一。下面三条钉住「存 case 时直接带」这条路。
+  const TRIGGERS = ["开局带出来的全是碎片怎么办", "接续上下文太吵那次"];
+
+  it("stored with triggers: receipt count equals the side-table rows, and metadata keeps the text copy", async () => {
+    const h = harness();
+    const lines = (await h.text("store_case", { ...CASE, triggers: TRIGGERS })).split("\n");
+
+    const row = await onlyRow(h, SCOPE);
+    expect(lines).toContain("Disposition: stored");
+    expect(lines).toContain("Triggers: 2");
+    expect(await h.triggerStore.countForMemory(row.id)).toBe(2);
+    expect(await h.triggerStore.stats([SCOPE])).toEqual({ rows: 2, memories: 1 });
+    expect(JSON.parse(row.metadata).triggers).toEqual(TRIGGERS);
+  }, 30_000);
+
+  it("an existing case re-sent with triggers is deduped, and the triggers attach to that same row", async () => {
+    const h = harness();
+    await h.text("store_case", CASE);
+    const row = await onlyRow(h, SCOPE);
+    expect(await h.triggerStore.countForMemory(row.id)).toBe(0);
+
+    const lines = (await h.text("store_case", { ...CASE, triggers: TRIGGERS })).split("\n");
+    expect(lines).toContain("Disposition: deduped");
+    expect(lines).toContain("Triggers: 2");
+    expect(await h.rowCount(SCOPE)).toBe(1);
+    expect(await h.triggerStore.countForMemory(row.id)).toBe(2);
+    expect(JSON.parse((await onlyRow(h, SCOPE)).metadata).triggers).toEqual(TRIGGERS);
+  }, 30_000);
+
+  it("pivot case without triggers gets the reminder line; with triggers, or outside pivot, it does not", async () => {
+    const h = harness();
+    const REMINDER = "pivot 记忆缺 triggers";
+    const bare = await h.text("store_case", { ...CASE, scope: "memory:pivot" });
+    expect(bare).toContain(REMINDER);
+    expect(bare).not.toContain("Triggers:");
+
+    const withTriggers = await h.text("store_case", { ...CASE, title: "Another pivot case", scope: "memory:pivot", triggers: TRIGGERS });
+    expect(withTriggers).not.toContain(REMINDER);
+    expect(withTriggers.split("\n")).toContain("Triggers: 2");
+
+    expect(await h.text("store_case", CASE)).not.toContain(REMINDER);
+  }, 30_000);
+
+  it("canonical-key conflict: nothing is stored, so no trigger is attached and the receipt says so", async () => {
+    const h = harness();
+    await h.text("store_memory", {
+      text: "User prefers dark editor themes in every tool",
+      category: "preferences",
+      scope: SCOPE,
+      canonicalKey: "editor-theme",
+    });
+    const existing = await onlyRow(h, SCOPE);
+
+    const lines = (await h.text("store_case", { ...CASE, canonicalKey: "editor-theme", triggers: TRIGGERS })).split("\n");
+    expect(lines).toContain("Disposition: conflict");
+    expect(lines).toContain("Triggers: 0 of 2 written (nothing was stored)");
+    expect(await h.rowCount(SCOPE)).toBe(1);
+    expect(await h.triggerStore.countForMemory(existing.id)).toBe(0);
+    expect(await h.triggerStore.stats([SCOPE])).toEqual({ rows: 0, memories: 0 });
+  }, 30_000);
 });
 
 describe("promote_memory handler", () => {

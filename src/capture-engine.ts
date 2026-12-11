@@ -119,6 +119,9 @@ export interface PersistMemoryDeps {
  */
 export type PersistedMemoryRecord = StoredMemoryRecord & { triggersWritten: number };
 
+/** persistCaseMemory 的结果，`triggersWritten` 的含义同上（conflict 时是 0）。 */
+export type PersistedCaseMemoryRecord = StoredCaseMemoryRecord & { triggersWritten: number };
+
 export interface TriggerStoreDeps {
   upsertForMemory(
     memoryId: string,
@@ -274,6 +277,7 @@ function redactCaseMemoryInput(input: CaseMemoryInput): CaseMemoryInput {
     ...redactOptional("outcome", input.outcome),
     tools: redactList(input.tools),
     tags: redactList(input.tags),
+    ...(input.triggers ? { triggers: input.triggers.map(redactField) } : {}),
     ...(debugFraming
       ? {
           debugFraming: {
@@ -1118,6 +1122,10 @@ function buildCaseMemoryMetadata(
   if (input.debugFraming) cmExtra.debugFraming = input.debugFraming;
   const anchor = generateAnchor(input.title + ": " + input.problem, cmExtra);
   if (anchor) cmExtra.anchor = anchor;
+  // T-Mem triggers：文本副本进 metadata（侧表可由它重建），约定同 buildStoreMemoryMetadata。
+  // 放在 anchor 之后：加 triggers 不改变已有 case 的 anchor。
+  const triggers = normalizeTriggerTexts(input.triggers);
+  if (triggers.length > 0) cmExtra.triggers = triggers;
   return buildStructuredMetadata({
     source: input.source,
     tags,
@@ -1713,7 +1721,7 @@ export async function persistWorkflowPattern(
 export async function persistCaseMemory(
   deps: PersistMemoryDeps,
   rawInput: unknown,
-): Promise<StoredCaseMemoryRecord> {
+): Promise<PersistedCaseMemoryRecord> {
   // F-3b: scrub every field before embedding/storage — the structured fields land in
   // metadata verbatim (this path bypasses persistMemory)
   const input = redactCaseMemoryInput(CaseMemoryInputSchema.parse(rawInput));
@@ -1742,6 +1750,12 @@ export async function persistCaseMemory(
     fts_text,
   });
 
+  // T-Mem triggers（2026-12-12）：case 以前不收 triggers，口语问法搜不到刚存的 case。
+  // 规则同 persistMemory：conflict 时宿主没变、不写；deduped 时给已有的那一行补入口并回填 metadata 副本。
+  const triggersWritten = disposition === "conflict"
+    ? 0
+    : await writeTriggersForEntry(deps, entry, resolvedScope, normalizeTriggerTexts(input.triggers), disposition === "deduped");
+
   return {
     ...input,
     tags,
@@ -1753,6 +1767,7 @@ export async function persistCaseMemory(
     storedAt: new Date(entry.timestamp).toISOString(),
     disposition,
     ...(conflictId ? { conflictId } : {}),
+    triggersWritten,
   };
 }
 

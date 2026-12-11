@@ -14,11 +14,11 @@ import { exportMemoryGraph, formatGraphExportResult } from "./graph-export.js";
 import { archivePinAssetsForMemory, assetSummaryLine, buildBriefAsset, findPinAssetsForMemory, listMemoryAssets, listPinAssets, saveBriefAsset, writeExportArtifact } from "./memory-assets.js";
 import { runMemoryLint, formatMemoryLintReport } from "./memory-lint.js";
 import { distillResults, formatExplainResults, selectBriefSeedResults, summarizeResults } from "./memory-output.js";
-import { DurableMemoryCategorySchema, StoreMemorySourceSchema, DebugFramingSchema } from "./memory-schema.js";
+import { DurableMemoryCategorySchema, StoreMemorySourceSchema, DebugFramingSchema, MemoryTriggersSchema } from "./memory-schema.js";
 import { buildRetrievalContext, resolveScopeSelection } from "./scope-policy.js";
 import { persistSkill, retrieveSkills } from "./skill-engine.js";
 import { SkillImplementationTypeSchema } from "./skill-schema.js";
-import { formatBatchStoreReceipt } from "./store-receipts.js";
+import { formatBatchStoreReceipt, formatStoreCaseReceipt } from "./store-receipts.js";
 import type { ToolRegistryDeps } from "./mcp-tool-deps.js";
 
 /** The data/pins directory, as forget_memory uses it when nothing else is injected. */
@@ -222,9 +222,10 @@ registerTool(
     tags: z.array(z.string().min(1).max(40)).max(8).default([]).describe("Optional tags"),
     canonicalKey: z.string().min(1).max(120).optional().describe("Optional stable key for merge/update semantics"),
     debugFraming: DebugFramingSchema.optional().describe("Optional break-loop 五维归因 (rootCause/whyPriorFixFailed/defense/systematicExtension/knowledgeFix)"),
+    triggers: MemoryTriggersSchema.describe("写入时预演触发器：这条 case「她以后会怎么问起」的 2–5 句口语问法，各说一个角度、别互为变体、别复述正文。只参与召回、不进正文。scope 为 memory:pivot 时必填（§5.3）。例：[\"那个启动报错后来怎么修的\", \"上次迁移踩了什么坑\"]"),
   },
-  async ({ title, problem, context, solutionSteps, outcome, tools, importance, scope, source, tags, canonicalKey, debugFraming }) => {
-    const { store, embedder } = getComponents();
+  async ({ title, problem, context, solutionSteps, outcome, tools, importance, scope, source, tags, canonicalKey, debugFraming, triggers }) => {
+    const { store, embedder, triggerStore } = getComponents();
     const kgExtractor = getKGExtractor();
     const stored = await persistCaseMemory({
       onMemoryWritten: recordSessionWrite,
@@ -233,6 +234,8 @@ registerTool(
       conflictStore,
       auditLogger,
       kgExtractor,
+      triggerStore,
+      embedQueryBatch: (texts: string[]) => embedder.embedBatchQuery(texts),
     }, {
       title,
       problem,
@@ -246,21 +249,13 @@ registerTool(
       tags,
       canonicalKey,
       debugFraming,
+      triggers,
     });
 
     return {
       content: [{
         type: "text" as const,
-        text: [
-          `Stored case ${stored.id.slice(0, 8)}`,
-          `Disposition: ${stored.disposition}`,
-          `Title: ${stored.title}`,
-          `Scope: ${stored.resolvedScope}`,
-          `Canonical key: ${stored.canonicalKey}`,
-          `Tags: ${stored.tags.join(", ") || "-"}`,
-          ...(stored.conflictId ? [`Conflict: ${stored.conflictId.slice(0, 8)}`] : []),
-          `Stored at: ${stored.storedAt}`,
-        ].join("\n"),
+        text: formatStoreCaseReceipt(stored, { requestedTriggers: triggers?.length ?? 0, scope }),
       }],
     };
   }

@@ -857,6 +857,16 @@
           "required": [
             "rootCause"
           ]
+        },
+        "triggers": {
+          "description": "写入时预演触发器：这条 case「她以后会怎么问起」的 2–5 句口语问法，各说一个角度、别互为变体、别复述正文。只参与召回、不进正文。scope 为 memory:pivot 时必填（§5.3）。例：[\"那个启动报错后来怎么修的\", \"上次迁移踩了什么坑\"]",
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 200
+          }
         }
       },
       "required": [

@@ -16,6 +16,13 @@
 
 ## Unreleased
 
+- **`store_case` accepts `triggers` (2026-12-12).** A case stored through MCP `store_case` or `POST /v1/case` could not carry the "how will this be asked about later" phrasings that `store_memory` has taken since 2026-09-22, and its receipt never said they were missing. The same optional field is now accepted on both: it is written to the `memory_triggers` side table with a text copy in `metadata.triggers`, the receipt gains the `Triggers: N` line (the count actually written), and a `memory:pivot` case stored without triggers gets the reminder line `store_memory` prints. Sending an existing case again with triggers is deduped and attaches them to the existing row.
+  - *Before:* a pivot case stored on 2026-12-11 was not in the top 3 for either of two colloquial queries. After the same key was written again through `store_memory` with four triggers, one of those two queries returned it first.
+  - *Measured how:* production store, scope `memory:pivot`, `search_memory` with limit 3; one case, two queries before and one after. One sample, not an eval.
+  - *Cost:* the `store_case` entry in tools/list grows by one optional field; `/v1/case` now writes with the same dependencies as `/v1/store` (it opens the trigger table) and its response body gains `triggersWritten`.
+  - *Rejected alternative:* documenting the two-step workaround (`store_case`, then `store_memory` with the same key and triggers). The second write becomes the current version of the row, so the case body is replaced by whatever text was sent along with the triggers.
+  - *Deliberately not done:* cases already in the store are not backfilled, because nobody ever supplied triggers for them; send a case again with `triggers` to attach some. `store_workflow_pattern` and `promote_memory` still take none. `store_case` still does not run the pivot write guard that `store_memory` runs.
+
 ## v4.1.0 — Revisions that land where you meant them (2026-11-27)
 
 Most of this release is about a write or a delete hitting the row it was aimed at: default

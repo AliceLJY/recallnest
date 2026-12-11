@@ -344,8 +344,8 @@ async function handlePattern(request: Request): Promise<Response> {
 async function handleCase(request: Request): Promise<Response> {
   const body = await readJson(request);
   try {
-    const { store, embedder } = getComponents();
-    const stored = await persistCaseMemory({ store, embedder, conflictStore, auditLogger }, body);
+    // 与 /v1/store 用同一份依赖：带 triggerStore，body 里的 triggers 才会直接进侧表
+    const stored = await persistCaseMemory(defaultStoreDeps(), body);
     const response = buildStructuredWriteHttpResponse(stored);
     return jsonResponse(response.body, response.status);
   } catch (err) {

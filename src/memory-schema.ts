@@ -227,6 +227,7 @@ export const CaseMemoryInputSchema = z.object({
   tags: MemoryTagsSchema,
   canonicalKey: CanonicalKeySchema,
   debugFraming: DebugFramingSchema.optional(),
+  triggers: MemoryTriggersSchema,
 });
 
 export const PromoteMemoryInputSchema = z.object({

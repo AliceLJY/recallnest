@@ -9,7 +9,7 @@
  */
 
 import { describeRejectionReason, type RejectionReason } from "./admission-control.js";
-import type { PersistedMemoryRecord } from "./capture-engine.js";
+import type { PersistedCaseMemoryRecord, PersistedMemoryRecord } from "./capture-engine.js";
 import type {
   StoredCaseMemoryRecord,
   StoredPromotedMemoryRecord,
@@ -45,7 +45,13 @@ function receiptHeadline(stored: PersistedMemoryRecord): string {
   }
 }
 
-function triggerLine(stored: PersistedMemoryRecord, requested: number): string | null {
+const PIVOT_TRIGGER_REMINDER =
+  "⚠️ pivot 记忆缺 triggers：§5.3 要求带 2–5 句「她以后会怎么问」。同 canonicalKey 再存一次并带 triggers 字段，回执的 Triggers 行会写明实际挂上了几条。";
+
+function triggerLine(
+  stored: Pick<PersistedMemoryRecord, "triggersWritten" | "disposition" | "id">,
+  requested: number,
+): string | null {
   if (requested === 0) return null;
   const written = stored.triggersWritten;
   if (written === requested) return `Triggers: ${written}`;
@@ -76,8 +82,32 @@ export function formatStoreMemoryReceipt(
     ...(hostExists ? [`Stored at: ${stored.storedAt}`] : []),
     ...(trigger ? [trigger] : []),
     ...(isPivot && options.requestedTriggers === 0 && hostExists && stored.disposition !== "conflict"
-      ? ["⚠️ pivot 记忆缺 triggers：§5.3 要求带 2–5 句「她以后会怎么问」。同 canonicalKey 再存一次并带 triggers 字段，回执的 Triggers 行会写明实际挂上了几条。"]
+      ? [PIVOT_TRIGGER_REMINDER]
       : []),
+  ].join("\n");
+}
+
+/**
+ * store_case 的回执正文。前八行与 2026-12-12 之前逐字相同；之后按 store_memory 的规则补
+ * Triggers 行（侧表实际写入的条数）与 pivot 缺 triggers 的提醒。
+ */
+export function formatStoreCaseReceipt(
+  stored: PersistedCaseMemoryRecord,
+  options: { requestedTriggers: number; scope: string },
+): string {
+  const isPivot = (stored.resolvedScope || options.scope).startsWith("memory:pivot");
+  const trigger = triggerLine(stored, options.requestedTriggers);
+  return [
+    `Stored case ${stored.id.slice(0, 8)}`,
+    `Disposition: ${stored.disposition}`,
+    `Title: ${stored.title}`,
+    `Scope: ${stored.resolvedScope}`,
+    `Canonical key: ${stored.canonicalKey}`,
+    `Tags: ${stored.tags.join(", ") || "-"}`,
+    ...(stored.conflictId ? [`Conflict: ${stored.conflictId.slice(0, 8)}`] : []),
+    `Stored at: ${stored.storedAt}`,
+    ...(trigger ? [trigger] : []),
+    ...(isPivot && options.requestedTriggers === 0 && stored.disposition !== "conflict" ? [PIVOT_TRIGGER_REMINDER] : []),
   ].join("\n");
 }
 
@@ -131,7 +161,7 @@ export function buildStoreHttpResponse(stored: PersistedMemoryRecord): HttpWrite
 
 /** HTTP /v1/pattern 与 /v1/case 的状态码与响应体，规则同 /v1/store。 */
 export function buildStructuredWriteHttpResponse(
-  stored: StoredWorkflowPatternRecord | StoredCaseMemoryRecord,
+  stored: StoredWorkflowPatternRecord | StoredCaseMemoryRecord | PersistedCaseMemoryRecord,
 ): HttpWriteResponse {
   const wrote = dispositionWroteMemory(stored.disposition);
   return {
@@ -147,6 +177,8 @@ export function buildStructuredWriteHttpResponse(
       storedAt: stored.storedAt,
       canonicalKey: stored.canonicalKey,
       conflictId: stored.conflictId,
+      // 只有 case 收 triggers；pattern 的响应体不变
+      ...("triggersWritten" in stored ? { triggersWritten: stored.triggersWritten } : {}),
     },
   };
 }
