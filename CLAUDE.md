@@ -48,7 +48,7 @@
 
 - `RECALLNEST_PIVOT_GUARD`（默认不设 = 开，`=off` 关）— memory:pivot 写入必带字段守卫（2026-11-03，sync-bridge `AI产出/2026-11-03-错误转脚本检查/`）：store_memory 缺 canonicalKey 拒写、缺 `pinned` 自动补、缺 `src:` 用 `CLAUDE_CODE_SESSION_ID`（或 `RECALLNEST_SESSION_ID`）前 8 位补，拿不到会话 id 时回执警告；batch_store 拒 pivot scope。只认 `off`
 
-- `RECALLNEST_REVISION_GUARD`（默认不设 = 开，`=off` 关）— 修订级联闸（2026-11-03，`src/revision-guard.ts`）：forget_memory 默认 `cascadeMode=auto` 先预演 cascade，名单里有本进程写过的条目或与被删条同 canonicalKey 的条目就整次拒绝、什么都不改；`skip` 删但不降权，`force` 老行为；`forgetByScope` 固定走 `force`。store_memory 带 canonicalKey 时扫最近 1000 行，同 key 在别的 scope 就在回执里警告。只认 `off`
+- `RECALLNEST_REVISION_GUARD`（默认不设 = 开，`=off` 关）— 修订级联闸（2026-11-03，`src/revision-guard.ts`）：forget_memory 默认 `cascadeMode=auto` 先预演 cascade，名单里有本进程写过的条目或与被删条同 canonicalKey 的条目就整次拒绝、什么都不改；`skip` 删但不降权，`force` 老行为；`forgetByScope` 固定走 `force`。store_memory 带 canonicalKey 时扫最近 1000 行，同 key 在别的 scope 就在回执里警告。只认 `off` 同一开关还管写入回执里的引用提示（2026-12-17，`src/citation-notice.ts`）：store_memory 的正文说某条（8 位 id 或 canonicalKey）作废 / 被取代而那条仍是现行，就点名；改写旧条时列出点名过它的现行条目。只提示，不拦不改。
 
 非布尔旋钮（不是 feature flag，默认不设即保持老行为）：
 

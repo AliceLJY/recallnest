@@ -18,7 +18,8 @@ import { matchesTemporalConstraint } from "./temporal-parser.js";
 import { explicitTimeRange, unparsedTimeBounds } from "./candidate-filter.js";
 import { buildManagedCheckpointObservation, buildManagedResumeObservation } from "./workflow-observation-managed.js";
 import { applyPivotWriteGuard } from "./pivot-write-guard.js";
-import { findSameKeyInOtherScopes, otherScopeWarning, recordSessionWrite } from "./revision-guard.js";
+import { citationNotices, listCitableRows } from "./citation-notice.js";
+import { findSameKeyInOtherScopes, otherScopeWarning, recordSessionWrite, sessionWrittenIds } from "./revision-guard.js";
 import { revisionGuard as revisionGuardEnabled } from "./env-config.js";
 import { PROCESS_READER_ID, recentRecallHits } from "./recall-ledger.js";
 import { buildWorkflowObservationRecord } from "./workflow-observation-engine.js";
@@ -157,6 +158,14 @@ registerTool(
         if (warning) revisionNotes.push(warning);
       } catch (err) {
         console.error("[recallnest] same-key scope check failed:", err);
+      }
+    }
+    // citation-notice（2026-12-17）：正文说某条作废而那条仍是现行；或改写了一条别人点名过的旧记忆
+    if (wrote && revisionGuardEnabled()) {
+      try {
+        revisionNotes.push(...citationNotices(stored.id, await listCitableRows(store), sessionWrittenIds()));
+      } catch (err) {
+        console.error("[recallnest] citation notice failed:", err);
       }
     }
 
