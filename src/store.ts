@@ -169,6 +169,14 @@ function clampInt(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.floor(value)));
 }
 
+/**
+ * LanceDB hands vector columns back as Arrow Vectors: `.length` and iteration work, `v[0]` is undefined.
+ * Index-based math on one yields NaN without throwing, so search rows are converted here, once.
+ */
+function toNumberArray(vector: unknown): number[] {
+  return vector ? Array.from(vector as Iterable<number>) : [];
+}
+
 export function escapeSqlLiteral(value: string): string {
   return value.replace(/'/g, "''");
 }
@@ -773,7 +781,7 @@ export class MemoryStore implements MemoryStorePort {
       const entry: MemoryEntry = {
         id: row.id as string,
         text: row.text as string,
-        vector: row.vector as number[],
+        vector: toNumberArray(row.vector),
         category: row.category as MemoryEntry["category"],
         scope: rowScope,
         importance: Number(row.importance),
@@ -842,7 +850,7 @@ export class MemoryStore implements MemoryStorePort {
         const entry: MemoryEntry = {
           id: row.id as string,
           text: row.text as string,
-          vector: row.vector as number[],
+          vector: toNumberArray(row.vector),
           category: row.category as MemoryEntry["category"],
           scope: rowScope,
           importance: Number(row.importance),

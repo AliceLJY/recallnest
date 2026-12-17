@@ -51,6 +51,7 @@ export function filterInterference(
         matchedClusterId = clusterMap[i];
         // Original RIF: demote if score too low relative to stronger result
         if (candidate.score < kept[i].score * scoreRatio) {
+          demoted.push(candidate);
           isDemoted = true;
           break;
         }
@@ -71,11 +72,8 @@ export function filterInterference(
       clusterMap.push(cid);
       clusterCounts.set(cid, (clusterCounts.get(cid) ?? 0) + 1);
       kept.push(candidate);
-    } else if (matchedClusterId == null) {
-      // Demoted by score ratio, not cluster overflow
-      demoted.push(candidate);
     }
-    // cluster overflow case already pushed to demoted above
+    // Both demotion branches above already pushed the candidate to `demoted`.
   }
 
   // Demoted results go to the end as fallback
