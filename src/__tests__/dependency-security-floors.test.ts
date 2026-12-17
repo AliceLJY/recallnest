@@ -24,6 +24,7 @@ const FLOORS: Floor[] = [
   { name: "@hono/node-server", min: "2.1.6", advisory: "GHSA-jpvv-r467-5p4w, GHSA-qv5m-9pm6-hqp3" },
   { name: "hono", min: "4.13.16", advisory: "GHSA-4m76-xfj5-7975, GHSA-h7mg-cq63-vhpq, GHSA-46wx-v44x-9hh2" },
   { name: "zod", min: "4.6.6", advisory: "GHSA-mrhx-c7xc-m3w5" },
+  { name: "cross-spawn", min: "7.1.1", advisory: "GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f" },
 ];
 
 function parseVersion(v: string): [number, number, number] {

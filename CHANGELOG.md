@@ -16,6 +16,7 @@
 
 ## Unreleased
 
+- **cross-spawn 7.0.6 → 7.1.2 (2026-12-17).** It arrives through `@modelcontextprotocol/sdk`, and two advisories describe command and argument injection on Windows (GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f). An override and the dependency-floor test now hold it at 7.1.1 or later. Overrides apply only inside this repository: an npm install resolves the SDK's own `^7.0.5` range, so a fresh install can already pick up the patched version, while an existing lockfile needs an update.
 - **Search results carry real `number[]` vectors, and the interference filter (`enableRIF`) works (2026-12-17).** `vectorSearch` and `bm25Search` passed LanceDB's Arrow Vector through under a `number[]` cast. It has a length and iterates, but `v[0]` is `undefined`, so index-based cosine returned NaN without an error. The filter never fired, and the cosine rerank fallback of hybrid mode kept the original score. Rows are now converted in the store. The filter also dropped a result demoted by score ratio instead of moving it to the end as documented; the NaN had hidden that.
   - *Before / after:* read-only replay on a 44,843-row store, 50 queries, top 20: cosine was NaN in 50 of 50 and the filter changed the order in 0; with converted vectors it changed the order in 32, and the top five in 10.
   - *Measured how:* `@lancedb/lancedb` 0.26.2; stored vectors of `memory:pivot` rows used as queries, vector score only. That shows whether the filter fires, not whether its ordering is better.
