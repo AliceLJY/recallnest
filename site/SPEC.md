@@ -1,7 +1,7 @@
 # RecallNest launch page — spec
 
 A one-page, scroll-driven launch page for RecallNest, published with GitHub Pages at
-`https://aliceljy.github.io/recallnest/`. Everything here is static: `index.html`, `style.css`,
+`https://recallnest.aliceljy.xyz/`. Everything here is static: `index.html`, `style.css`,
 `main.js`, plus `og.jpg` for link previews (a screenshot of the page's own first screen, rendered locally). No build step, no external requests, no web fonts.
 
 ## One line
