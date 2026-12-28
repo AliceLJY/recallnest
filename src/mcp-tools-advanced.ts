@@ -18,7 +18,7 @@ import { DurableMemoryCategorySchema, StoreMemorySourceSchema, DebugFramingSchem
 import { buildRetrievalContext, resolveScopeSelection } from "./scope-policy.js";
 import { persistSkill, retrieveSkills } from "./skill-engine.js";
 import { SkillImplementationTypeSchema } from "./skill-schema.js";
-import { formatBatchStoreReceipt, formatStoreCaseReceipt } from "./store-receipts.js";
+import { existingTriggerCount, formatBatchStoreReceipt, formatStoreCaseReceipt } from "./store-receipts.js";
 import type { ToolRegistryDeps } from "./mcp-tool-deps.js";
 
 /** The data/pins directory, as forget_memory uses it when nothing else is injected. */
@@ -252,10 +252,12 @@ registerTool(
       triggers,
     });
 
+    const receiptOptions = { requestedTriggers: triggers?.length ?? 0, scope };
+    const existingTriggers = await existingTriggerCount(triggerStore, stored, receiptOptions);
     return {
       content: [{
         type: "text" as const,
-        text: formatStoreCaseReceipt(stored, { requestedTriggers: triggers?.length ?? 0, scope }),
+        text: formatStoreCaseReceipt(stored, { ...receiptOptions, existingTriggers }),
       }],
     };
   }

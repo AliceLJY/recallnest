@@ -329,9 +329,11 @@ describe("queries without filters are unchanged", () => {
       const now = await retrieverOf(store).retrieve({ query: "部署", limit, source: "auto-recall" });
       const before = await retrieverOf(withoutStoreFilter(store)).retrieve({ query: "部署", limit, source: "auto-recall" });
       expect(now.length).toBe(limit);
-      // Scores to 6 places: the recency term reads Date.now(), which moves a few ms between the two calls.
-      const shape = (rs: MemorySearchResult[]) => rs.map(r => [r.entry.id, r.score.toFixed(6)]);
-      expect(shape(now)).toEqual(shape(before));
+      // The recency term reads Date.now(), which moves a few ms between the two calls, so scores are compared
+      // within 1e-5. Rounding both to 6 places and comparing strings failed once when a score sat on a
+      // rounding boundary (0.730011 vs 0.730012).
+      expect(now.map(r => r.entry.id)).toEqual(before.map(r => r.entry.id));
+      now.forEach((r, i) => expect(Math.abs(r.score - before[i].score)).toBeLessThan(1e-5));
     }
   });
 });

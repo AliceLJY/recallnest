@@ -1,3 +1,4 @@
+import * as lancedb from "@lancedb/lancedb";
 import { afterEach, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -144,8 +145,22 @@ describe("各条读取路径读回的向量都是真 number[]（真实 LanceDB �
     }
   });
 
-  // 疑似问题，未修：这四条读取路径没有 toNumberArray 那样的空值保护，遇到向量列为空的行会抛 TypeError
-  it.todo("向量列为空的历史行：get / getById / listPage(includeVector) / getVectors 应当给空数组，不该抛 TypeError");
+  it("向量列为空的历史行：get / getById / listPage(includeVector) / getVectors 给空数组，不抛 TypeError", async () => {
+    const store = await seededStore();
+    const nullId = "10000009-0000-4000-8000-000000000000";
+    // 绕过 store 直接往表里插一行空向量（2026-07-23 生产库里见过这种行）
+    const table = await (await lancedb.connect(store.dbPath)).openTable("memories");
+    const [sample] = await table.query().limit(1).toArray();
+    await table.add([{ ...sample, id: nullId, text: "legacy row without a vector", vector: null }]);
+
+    expect((await store.get(nullId))!.vector).toEqual([]);
+    expect((await store.getById(nullId))!.vector).toEqual([]);
+    const page = await store.listPage({ includeVector: true });
+    expect(page.find((e) => e.id === nullId)!.vector).toEqual([]);
+    // 没有向量的行不进 getVectors 的结果，其余照常
+    const vectors = await store.getVectors([nullId, ROWS[0].id]);
+    expect([...vectors.keys()]).toEqual([ROWS[0].id]);
+  });
 
   it("bm25Search 读回的行直接进干扰过滤：弱的近重复被挪到最后", async () => {
     const store = await seededStore();

@@ -130,11 +130,69 @@ describe("findSupersededButActive：写法不同", () => {
     expect(ids(findSupersededButActive(written("周报停发了，此前的 0a1b2c3d 作废。", null), [WEEKLY]))).toEqual(["0a1b2c3d"]);
   });
 
-  // 以下四条是疑似问题，现在的行为和标题相反，没有修
-  it.todo("新条目开头十来个字以内就出现「作废」（如「0a1b2c3d 作废，周报改成每月发」「周报停发了，作废的是 0a1b2c3d 那条」）时应当点名 X，不该当成本条自己的作废标记");
-  it.todo("同一句「不算推翻 A，但 B 作废」只应点名 B，不该连 A 一起点名");
-  it.todo("旧条开头写的是「不作废」时，不该被当成已经注明作废而跳过");
-  it.todo("两条现行条目用同一个 canonicalKey（在不同 scope）时，按 key 说它作废应当两条都点名，不该只点名其中一条");
+  it.each([
+    ["id 开头，紧跟作废", "0a1b2c3d 作废，周报改成每月发。"],
+    ["作废的词在开头附近，id 在同一小句后面", "周报停发了，作废的是 0a1b2c3d 那条。"],
+    ["key 开头，紧跟作废", "decision-newsletter-every-week 作废，改成每月发。"],
+  ])("新条目开头就说别的条目作废，照样点名：%s", (_name, text) => {
+    expect(stale(text)).toEqual(["0a1b2c3d"]);
+  });
+
+  it.each([
+    ["开头注明作废，出处在后一句", "已作废：周报每周一发。原因见 0a1b2c3d。"],
+    ["开头注明作废，同一句里说并入了谁", "此条已作废：内容并入 0a1b2c3d，0a1b2c3d 取代本条。"],
+    ["开头注明作废，括号里说被谁取代", "已作废（被 0a1b2c3d 取代）：周报每两周发。"],
+    ["开头注明过时，后面顺带说另一条也作废了", "（已过时）当时的安排是 0a1b2c3d 作废后改发月报。"],
+  ])("新条目自己是作废墓碑，不响：%s", (_name, text) => {
+    expect(stale(text)).toEqual([]);
+  });
+
+  it.each([
+    ["括号里写新版是谁", "已作废（新版 0a1b2c3d）：周报每两周发。"],
+    ["箭头指向接替的那条", "已作废 → 0a1b2c3d。周报每两周发。"],
+    ["并入直接连着写", "本条已作废并入 0a1b2c3d。"],
+    ["方括号里带接替的那条", "【已作废→0a1b2c3d】周报每两周发"],
+    ["空格隔开写现行是谁", "此条作废 现行 0a1b2c3d"],
+  ])("新条目是墓碑，开头同一小句里写了接替它的那条，不响：%s", (_name, text) => {
+    expect(stale(text)).toEqual([]);
+  });
+
+  it.each([
+    ["不是过时，是整条作废", "0a1b2c3d 不是过时，是整条作废。"],
+    ["不算过时，但其中一句作废", "0a1b2c3d 不算过时，但周一那句作废。"],
+    ["不是推翻全部，只作废一句", "这次不是推翻 0a1b2c3d 的全部，只有周一那句作废。"],
+  ])("否定和真的作废说的是同一条，照样点名：%s", (_name, text) => {
+    expect(stale(text)).toEqual(["0a1b2c3d"]);
+  });
+
+  it("被点名的旧条正文是空值，不抛错", () => {
+    const broken = { ...WEEKLY, text: undefined as unknown as string };
+    expect(stale("周报停发了，此前的 0a1b2c3d 作废。", [broken])).toEqual(["0a1b2c3d"]);
+  });
+
+  it("同一句「不算推翻 A，但 B 作废」只点名 B", () => {
+    expect(stale("这条不算推翻 0a1b2c3d，但 1b2c3d4e 作废。")).toEqual(["1b2c3d4e"]);
+    // 否定的小句里另有一个真的作废词，仍然点名
+    expect(stale("这条不算推翻 1b2c3d4e，但它让 0a1b2c3d 作废。")).toEqual(["0a1b2c3d"]);
+  });
+
+  it("旧条开头写的是「不作废」「没有过时」，不算已经注明", () => {
+    for (const head of ["周报不作废，照常每周一发。", "周报没有作废，照常每周一发。", "这条并未过时，周报每周一发。"]) {
+      expect(stale("周报停发了，此前的 0a1b2c3d 作废。", [{ ...WEEKLY, text: head }])).toEqual(["0a1b2c3d"]);
+    }
+  });
+
+  it("两条现行条目用同一个 canonicalKey（在不同 scope），按 key 说它作废，两条都点名", () => {
+    const pivot = row("0a1b2c3d", "decision-newsletter-every-week", "周报每周一发。", { scope: "memory:pivot" });
+    const blog = row("1b2c3d4e", "decision-newsletter-every-week", "博客那边的周报每周一发。", { scope: "project:blog" });
+    expect(stale("周报停发，decision-newsletter-every-week 作废了。", [pivot, blog])).toEqual(["0a1b2c3d", "1b2c3d4e"]);
+  });
+
+  it("两条现行条目的 id 前 8 位相同，按 8 位 id 说它作废，两条都点名", () => {
+    const one = row("0a1b2c3d", "decision-newsletter-every-week", "周报每周一发。");
+    const two = { ...row("0a1b2c3d", "decision-newsletter-monthly-too", "月报每月一号发。"), id: "0a1b2c3d-1111-4000-8000-000000000000" };
+    expect(findSupersededButActive(written("周报月报都停了，0a1b2c3d 作废。"), [one, two]).map((r) => r.id)).toEqual([one.id, two.id]);
+  });
 });
 
 describe("findCiters：边界", () => {

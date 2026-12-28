@@ -31,11 +31,41 @@ const PASSIVE_AFTER_RE = /^[^，,。；;]{0,8}(?:取代|替代|推翻)/;
 /** 账本和踩坑记录写的是当时发生了什么：它们说的「作废」多半不是指被引的条目，被引条目变了也不用改它们。 */
 const HISTORICAL_KEY_RE = /^(?:ledger|cases?)-/;
 /** 条目开头自己就写明了，例如「已作废：……」。只看开头几个字，正文里提到别的东西退役不算。 */
-const ALREADY_MARKED_RE = /^.{0,12}(?:作废|已被取代|已过时|已撤销)/;
+const MARK_RE = /作废|已被取代|已过时|已撤销/g;
+const MARK_WINDOW = 12;
+/** 「不作废」「没有过时」「并未作废」：开头写的是它仍然有效。 */
+const NEGATED_BEFORE_MARK_RE = /(?:不|未|没|没有|并非|无需|不用|不必)(?:会|算|能|该|是|要|曾|再)?$/;
+const CLAUSE_BREAK_G = /[，,。；;：:！!？?]/g;
+/** 「作废的是 0a1b2c3d 那条」：标记后面紧跟着说作废的是谁。 */
+const MARK_OBJECT_RE = /^的(?:是|有|为)[:：]?\s*/;
+const MARK_OBJECT_SLACK = 3;
+
+/** 开头的作废标记：所在小句的起点、标记的起止下标；没有标记（或标记前面是否定）返回 null。 */
+function headMark(text: string | null | undefined): { line: string; clauseStart: number; start: number; end: number } | null {
+  const line = (text ?? "").split("\n", 1)[0];
+  for (const m of line.matchAll(MARK_RE)) {
+    if (m.index > MARK_WINDOW) break;
+    if (NEGATED_BEFORE_MARK_RE.test(line.slice(0, m.index))) continue;
+    let clauseStart = 0;
+    for (const b of line.slice(0, m.index).matchAll(CLAUSE_BREAK_G)) clauseStart = b.index + 1;
+    return { line, clauseStart, start: m.index, end: m.index + m[0].length };
+  }
+  return null;
+}
+
+function isMarkedAtHead(text: string | null | undefined): boolean {
+  return headMark(text) !== null;
+}
 
 interface CitationIndex {
-  byId: Map<string, MemoryEntry>;
-  byKey: Map<string, MemoryEntry>;
+  byId: Map<string, MemoryEntry[]>;
+  byKey: Map<string, MemoryEntry[]>;
+}
+
+function push(map: Map<string, MemoryEntry[]>, key: string, row: MemoryEntry): void {
+  const list = map.get(key);
+  if (list) list.push(row);
+  else map.set(key, [row]);
 }
 
 function rowKey(row: Pick<MemoryEntry, "metadata">): string {
@@ -43,12 +73,13 @@ function rowKey(row: Pick<MemoryEntry, "metadata">): string {
 }
 
 function buildIndex(rows: readonly MemoryEntry[]): CitationIndex {
-  const byId = new Map<string, MemoryEntry>();
-  const byKey = new Map<string, MemoryEntry>();
+  // 同一个 key 可以在不同 scope 各有一条，8 位 id 也可能相撞：都留着，点名时一起算。
+  const byId = new Map<string, MemoryEntry[]>();
+  const byKey = new Map<string, MemoryEntry[]>();
   for (const row of rows) {
-    byId.set(row.id.slice(0, 8), row);
+    push(byId, row.id.slice(0, 8), row);
     const key = rowKey(row);
-    if (key.length >= MIN_KEY_LENGTH) byKey.set(key, row);
+    if (key.length >= MIN_KEY_LENGTH) push(byKey, key, row);
   }
   return { byId, byKey };
 }
@@ -56,12 +87,10 @@ function buildIndex(rows: readonly MemoryEntry[]): CitationIndex {
 function citationsIn(text: string, index: CitationIndex): Array<{ row: MemoryEntry; start: number; end: number }> {
   const out: Array<{ row: MemoryEntry; start: number; end: number }> = [];
   for (const m of text.matchAll(/(?<![0-9a-z])[0-9a-f]{8}(?![0-9a-z])/g)) {
-    const row = index.byId.get(m[0]);
-    if (row) out.push({ row, start: m.index, end: m.index + m[0].length });
+    for (const row of index.byId.get(m[0]) ?? []) out.push({ row, start: m.index, end: m.index + m[0].length });
   }
   for (const m of text.matchAll(/[A-Za-z][\w:.-]{12,}\w/g)) {
-    const row = index.byKey.get(normalizeCanonicalKey(m[0]));
-    if (row) out.push({ row, start: m.index, end: m.index + m[0].length });
+    for (const row of index.byKey.get(normalizeCanonicalKey(m[0])) ?? []) out.push({ row, start: m.index, end: m.index + m[0].length });
   }
   return out;
 }
@@ -84,18 +113,49 @@ export function listCitableRows(store: CitableStore): Promise<MemoryEntry[]> {
   return store.list(undefined, undefined, 100_000, 0, "family", MANAGED_SCOPES);
 }
 
+/** 引用所在的逗号小句里：只有否定的说法（negatedOnly），还是有真的作废词（real）。 */
+function clauseVerdict(sentence: string, start: number, end: number): { negatedOnly: boolean; real: boolean } {
+  let from = 0;
+  for (const b of sentence.slice(0, start).matchAll(/[，,]/g)) from = b.index + 1;
+  const rest = sentence.slice(end).search(/[，,]/);
+  const clause = sentence.slice(from, rest < 0 ? sentence.length : end + rest);
+  const stripped = clause.replace(NOT_A_SUPERSEDE_RE, "");
+  const real = SUPERSEDE_RE.test(stripped);
+  return { negatedOnly: stripped !== clause && !real, real };
+}
+
+/**
+ * 本条自己是作废墓碑（「已作废：……」「【已被取代，日期】……」「本条已作废并入 0a1b2c3d」）。
+ * 开头的标记说的是别的条目时不算：那条写在标记前面的同一小句里（「0a1b2c3d 作废，……」），
+ * 或者紧跟在「作废的是」后面（「周报停发了，作废的是 0a1b2c3d 那条」）。
+ */
+function isOwnTombstone(text: string, index: CitationIndex): boolean {
+  const mark = headMark(text);
+  if (!mark) return false;
+  if (citationsIn(mark.line.slice(mark.clauseStart, mark.start), index).length > 0) return false;
+  const after = mark.line.slice(mark.end);
+  const object = MARK_OBJECT_RE.exec(after);
+  if (object && citationsIn(after, index).some((c) => c.start <= object[0].length + MARK_OBJECT_SLACK)) return false;
+  return true;
+}
+
 /** 本条正文说它作废 / 取代了谁，而那条仍是 active、开头也没注明作废。 */
 export function findSupersededButActive(written: MemoryEntry, rows: readonly MemoryEntry[]): MemoryEntry[] {
-  if (HISTORICAL_KEY_RE.test(rowKey(written)) || ALREADY_MARKED_RE.test(written.text)) return [];
+  if (HISTORICAL_KEY_RE.test(rowKey(written))) return [];
   const index = buildIndex(rows.filter((r) => r.id !== written.id && isActiveMemory(r.metadata)));
+  if (isOwnTombstone(written.text, index)) return [];
   const hits = new Map<string, MemoryEntry>();
   for (const sentence of written.text.split(/[。；;！!？?\n]/)) {
     if (!SUPERSEDE_RE.test(sentence.replace(NOT_A_SUPERSEDE_RE, ""))) continue;
-    for (const { row, start, end } of citationsIn(sentence, index)) {
+    const cited = citationsIn(sentence, index).map((c) => ({ ...c, ...clauseVerdict(sentence, c.start, c.end) }));
+    for (const { row, start, end, negatedOnly } of cited) {
       const before = sentence.slice(0, start);
       if (POINTER_BEFORE_RE.test(before)) continue;
       if (PASSIVE_BEFORE_RE.test(before) && PASSIVE_AFTER_RE.test(sentence.slice(end))) continue;
-      if (ALREADY_MARKED_RE.test(row.text)) continue;
+      // 「不算推翻 A，但 B 作废」：A 的小句只有否定，句里真的作废词又有 B 接着，就不算说 A。
+      // 没有别的条目接着（「A 不是过时，是整条作废」），那个作废词说的还是 A。
+      if (negatedOnly && cited.some((o) => o.row.id !== row.id && o.real)) continue;
+      if (isMarkedAtHead(row.text)) continue;
       hits.set(row.id, row);
     }
   }

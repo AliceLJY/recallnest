@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isoDateTimeSchema } from "./schema-utils.js";
 import { persistMemory } from "./capture-engine.js";
-import { dispositionWroteMemory, formatStoreMemoryReceipt } from "./store-receipts.js";
+import { dispositionWroteMemory, existingTriggerCount, formatStoreMemoryReceipt } from "./store-receipts.js";
 import { composeLightResumeContext, composeResumeContext } from "./context-composer.js";
 import { renderMemories } from "./context-renderer.js";
 import { formatSearchResults, formatBriefResults, formatFullResults, formatCollapsedResults } from "./memory-output.js";
@@ -169,10 +169,12 @@ registerTool(
       }
     }
 
+    const receiptOptions = { requestedTriggers: triggers?.length ?? 0, scope };
+    const existingTriggers = await existingTriggerCount(triggerStore, stored, receiptOptions);
     return {
       content: [{
         type: "text" as const,
-        text: [formatStoreMemoryReceipt(stored, { requestedTriggers: triggers?.length ?? 0, scope }), ...pivotNotes, ...revisionNotes].join("\n"),
+        text: [formatStoreMemoryReceipt(stored, { ...receiptOptions, existingTriggers }), ...pivotNotes, ...revisionNotes].join("\n"),
       }],
     };
   }

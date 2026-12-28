@@ -204,6 +204,12 @@ describe("报错召回钩子：泛签名门槛的边界", () => {
     expect(r.stdout).toBe("");
   });
 
-  // 疑似问题，未修：设成 0 时 `Number("0") || 默认值` 取到的是默认值 5，不是 0
-  it.todo("RECALLNEST_ERROR_RECALL_MAX_SESSIONS=0 应当按 0 生效（以前出现过的一律不推），而不是回到默认的 5");
+  it("RECALLNEST_ERROR_RECALL_MAX_SESSIONS=0 按 0 生效（以前出现过的一律不推）；空串和不是数的值回到默认的 5", () => {
+    const three = dataDirWith(sessions(3, [SIG]));
+    expect(runHook(three, { error: STORE_CASE_ERR }, "0").stdout).toBe("");
+    for (const bad of ["", "  ", "abc"]) {
+      expect(runHook(three, { error: STORE_CASE_ERR }, bad).context).toContain("之前 3 场");
+      expect(runHook(dataDirWith(sessions(6, [SIG])), { error: STORE_CASE_ERR }, bad).stdout).toBe("");
+    }
+  });
 });

@@ -62,10 +62,38 @@ function triggerLine(
   return `Triggers: 0 of ${requested} written (none attached to memory ${stored.id.slice(0, 8)})`;
 }
 
+export interface StoreReceiptOptions {
+  /** 调用方这一次传入的 triggers 条数 */
+  requestedTriggers: number;
+  scope: string;
+  /** 这一行在侧表里已有的 trigger 条数（调用方用 existingTriggerCount 取）；大于 0 就不提醒「缺 triggers」。 */
+  existingTriggers?: number;
+}
+
+/**
+ * 这次没带 triggers 的 pivot 写入落在一条已有的行上时，数一下那行在侧表里已经挂了几条；
+ * 其余情况不用查，返回 0。读侧表出错按 0 算（提醒照发，不影响写入）。
+ */
+export async function existingTriggerCount(
+  triggerStore: { countForMemory(memoryId: string): Promise<number> } | undefined,
+  stored: Pick<PersistedMemoryRecord, "id" | "disposition" | "resolvedScope">,
+  options: Pick<StoreReceiptOptions, "requestedTriggers" | "scope">,
+): Promise<number> {
+  if (!triggerStore || options.requestedTriggers !== 0) return 0;
+  if (!(stored.resolvedScope || options.scope).startsWith("memory:pivot")) return 0;
+  if (stored.disposition !== "deduped" && stored.disposition !== "updated" && stored.disposition !== "promoted") return 0;
+  try {
+    return await triggerStore.countForMemory(stored.id);
+  } catch (err) {
+    console.error("[recallnest] trigger count for receipt failed:", err);
+    return 0;
+  }
+}
+
 /** store_memory 的回执正文。`requestedTriggers` 是调用方传入的 triggers 条数。 */
 export function formatStoreMemoryReceipt(
   stored: PersistedMemoryRecord,
-  options: { requestedTriggers: number; scope: string },
+  options: StoreReceiptOptions,
 ): string {
   const hostExists = stored.disposition !== "rejected";
   const isPivot = (stored.resolvedScope || options.scope).startsWith("memory:pivot");
@@ -81,7 +109,7 @@ export function formatStoreMemoryReceipt(
     // rejected 没有行，storedAt 只是拒绝的时刻
     ...(hostExists ? [`Stored at: ${stored.storedAt}`] : []),
     ...(trigger ? [trigger] : []),
-    ...(isPivot && options.requestedTriggers === 0 && hostExists && stored.disposition !== "conflict"
+    ...(isPivot && options.requestedTriggers === 0 && !options.existingTriggers && hostExists && stored.disposition !== "conflict"
       ? [PIVOT_TRIGGER_REMINDER]
       : []),
   ].join("\n");
@@ -93,7 +121,7 @@ export function formatStoreMemoryReceipt(
  */
 export function formatStoreCaseReceipt(
   stored: PersistedCaseMemoryRecord,
-  options: { requestedTriggers: number; scope: string },
+  options: StoreReceiptOptions,
 ): string {
   const isPivot = (stored.resolvedScope || options.scope).startsWith("memory:pivot");
   const trigger = triggerLine(stored, options.requestedTriggers);
@@ -107,7 +135,7 @@ export function formatStoreCaseReceipt(
     ...(stored.conflictId ? [`Conflict: ${stored.conflictId.slice(0, 8)}`] : []),
     `Stored at: ${stored.storedAt}`,
     ...(trigger ? [trigger] : []),
-    ...(isPivot && options.requestedTriggers === 0 && stored.disposition !== "conflict" ? [PIVOT_TRIGGER_REMINDER] : []),
+    ...(isPivot && options.requestedTriggers === 0 && !options.existingTriggers && stored.disposition !== "conflict" ? [PIVOT_TRIGGER_REMINDER] : []),
   ].join("\n");
 }
 

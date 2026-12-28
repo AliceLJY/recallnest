@@ -163,8 +163,10 @@ describe("store_case triggers：不合 schema 的输入整条拒掉，主表和�
     expect(await h.triggerStore.stats([SCOPE])).toEqual({ rows: 0, memories: 0 });
   }, 30_000);
 
-  // 疑似问题，未修：照生产的 runToolSafely 分类，zod 4 的「Too big / Too small」报错没被认成调用方输入错误
-  it.todo("triggers 超过 6 条或单条超长是调用方输入错误，应归为 invalid_input / peer，不该归到 internal_error / app");
+  // 这个 harness 里，超过 6 条或单条过短的 triggers 会被 runToolSafely 归成 internal_error / app（分类正则不认
+  // zod 4 的「Too big / Too small」）。生产走不到这一步：2026-12-28 起真实的 MCP server 验过，这三种输入都在
+  // 进 handler 之前被 SDK 拦下，回的是「MCP error -32602: Input validation error … Too big / Too small /
+  // Invalid input」；HTTP 入口不经过这个分类。所以没改分类正则。
 });
 
 describe("store_case triggers：HTTP 入口与 MCP 入口对同一份输入结果一致", () => {
@@ -271,8 +273,18 @@ describe("store_case triggers：同一条 case 再存一次", () => {
     expect(metaTriggers((await onlyRow(h)).metadata)).toEqual(TWO);
   }, 30_000);
 
-  // 疑似问题，未修：这一行在侧表里已有 triggers，不带 triggers 再存时回执仍写「pivot 记忆缺 triggers」
-  it.todo("pivot case 已经挂了 triggers，之后不带 triggers 再存一次，回执不该再提醒「缺 triggers」");
+  it("pivot case 已经挂了 triggers，之后不带 triggers 再存一次，回执不再提醒「缺 triggers」；从没挂过的照旧提醒", async () => {
+    const h = harness();
+    const pivot = { ...CASE, scope: "memory:pivot" };
+    await h.text("store_case", { ...pivot, triggers: TWO });
+    const again = await h.text("store_case", pivot);
+    expect(again.split("\n")).toContain("Disposition: deduped");
+    expect(again).not.toContain("缺 triggers");
+
+    const bare = { ...pivot, title: "另一条从没挂过问法的 case", canonicalKey: "case:never-had-triggers-attached" };
+    expect(await h.text("store_case", bare)).toContain("缺 triggers");
+    expect(await h.text("store_case", bare)).toContain("缺 triggers");
+  }, 30_000);
 });
 
 describe("store_case triggers：侧表或回填写失败时，回执报的是侧表里实际的条数", () => {

@@ -26,7 +26,10 @@ function main(): void {
   const index = readSignatureIndex(join(dataDir, SIGNATURE_INDEX_FILE));
   if (!index) return;
   // 之前出现在太多场会话里的签名是泛签名（缺模块、参数写错这类），不推（2026-12-09，见 ERROR_RECALL_MAX_PRIOR_SESSIONS）
-  const maxPrior = Number(process.env.RECALLNEST_ERROR_RECALL_MAX_SESSIONS) || ERROR_RECALL_MAX_PRIOR_SESSIONS;
+  // 0 是有效值（以前出现过的一律不推）；没设、空串、不是数才回默认。Infinity 照旧等于不设上限。
+  const rawMax = process.env.RECALLNEST_ERROR_RECALL_MAX_SESSIONS?.trim();
+  const parsedMax = rawMax ? Number(rawMax) : Number.NaN;
+  const maxPrior = Number.isNaN(parsedMax) ? ERROR_RECALL_MAX_PRIOR_SESSIONS : parsedMax;
   const hits = dropGenericHits(lookupSignatures(index, recurrenceSignatures(error), { excludeSession: sessionId || undefined }), maxPrior);
   if (hits.length === 0) return;
   const context = errorRecallContext(index, hits);

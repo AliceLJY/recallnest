@@ -1021,7 +1021,7 @@ export class MemoryStore implements MemoryStorePort {
     return results.map((row): MemoryEntry => ({
       id: row.id as string,
       text: row.text as string,
-      vector: includeVector ? Array.from(row.vector as Iterable<number>) : [],
+      vector: includeVector ? toNumberArray(row.vector) : [],
       category: row.category as MemoryEntry["category"],
       scope: (row.scope as string | undefined) ?? "",
       importance: Number(row.importance),
@@ -1073,7 +1073,7 @@ export class MemoryStore implements MemoryStorePort {
     return {
       id: row.id as string,
       text: row.text as string,
-      vector: Array.from(row.vector as Iterable<number>),
+      vector: toNumberArray(row.vector),
       category: row.category as MemoryEntry["category"],
       scope: rowScope,
       importance: Number(row.importance),
@@ -1116,7 +1116,7 @@ export class MemoryStore implements MemoryStorePort {
     return {
       id: row.id as string,
       text: row.text as string,
-      vector: Array.from(row.vector as Iterable<number>),
+      vector: toNumberArray(row.vector),
       category: row.category as MemoryEntry["category"],
       scope: (row.scope as string | undefined) ?? "",
       importance: Number(row.importance),
@@ -1146,7 +1146,7 @@ export class MemoryStore implements MemoryStorePort {
         .limit(batch.length)
         .toArray();
       for (const row of rows) {
-        const vec = Array.from(row.vector as Iterable<number>);
+        const vec = toNumberArray(row.vector);
         if (vec.length > 0) result.set(row.id as string, vec);
       }
     }
