@@ -36,7 +36,7 @@ NOW=$(date '+%Y-%m-%d %H:%M:%S')
 #   DREAM_SCOPE=<s>   → --scope <s> --exact-scope,专用轮次(com.recallnest.dream-memory-weekly,周日 12:00)
 # 代码侧有两份名单,**语义不同别混**(dream-pipeline.ts 的 DreamConfig):
 #   autoExcludeScopes  = 交给专用 schedule 跑(deferred,别处会跑) —— 当前 ["memory"],就是本 job
-#   neverDreamScopes   = 根本不参与巩固(never,没有任何 job 会跑) —— 当前 ["memory:pivot"]
+#   neverDreamScopes   = 根本不参与巩固(never,没有任何 job 会跑) —— 名单以 dream-pipeline.ts 为准(含 memory:pivot、两种账本、checkpoint)
 #
 # 2026-08-16 补 --exact-scope:store 层对不含冒号的 scope 默认是**前缀**匹配,于是
 # `--scope memory` 连 `memory:pivot`(手写提炼层)一起卷进同一轮聚类,实测已产生 14 条

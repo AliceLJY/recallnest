@@ -131,7 +131,7 @@ describe("MCP consolidate_memories 与 dream 同一套 scope 策略（R3 Codex N
     for (const e of s.stored) if (!e.id.startsWith("mem-")) expect(e.metadata).toBe(before.get(e.id)!);
   });
 
-  it("scope 本身在 neverDreamScopes 里（memory:ledger / memory:pivot / checkpoint）：直接跳过，不取数", async () => {
+  it("scope 本身在 neverDreamScopes 里（memory:ledger / ledger:shougong / memory:pivot / checkpoint）：直接跳过，不取数", async () => {
     for (const scope of DEFAULT_DREAM_CONFIG.neverDreamScopes) {
       const s = scopeAwareStore(seededRows());
       const r = await consolidateTool(s.store)({ scope, ...args, apply: true });
@@ -141,11 +141,20 @@ describe("MCP consolidate_memories 与 dream 同一套 scope 策略（R3 Codex N
     }
   });
 
+  it("手写收工账本（ledger:shougong）：同一天同题材、几乎重合的两场会话，谁都不会被合并掉", async () => {
+    const rows = [0, 1].map((i) => entry({ id: `shougong-${i}`, scope: "ledger:shougong", vector: [1, 0.001 * i, 0] }));
+    const s = scopeAwareStore(rows);
+    const before = s.stored.map((e) => e.metadata);
+    const r = await consolidateTool(s.store)({ scope: "ledger:shougong", ...args, apply: true });
+    expect(r.content[0].text).toContain("never consolidated");
+    expect(s.stored.map((e) => e.metadata)).toEqual(before);
+  });
+
   it("consolidationScopePolicy：家族匹配排除兄弟，精确匹配不排除；名单里的 scope 本身判 excluded", () => {
-    expect(consolidationScopePolicy("memory")).toEqual({ excluded: false, familyExcludes: ["memory:pivot", "checkpoint", "memory:ledger"] });
+    expect(consolidationScopePolicy("memory")).toEqual({ excluded: false, familyExcludes: ["memory:pivot", "checkpoint", "memory:ledger", "ledger:shougong"] });
     expect(consolidationScopePolicy("memory", "exact").familyExcludes).toEqual([]);
     expect(consolidationScopePolicy("memory:ledger").excluded).toBe(true);
-    expect(consolidationScopePolicy("project:x")).toEqual({ excluded: false, familyExcludes: ["memory:pivot", "checkpoint", "memory:ledger"] });
+    expect(consolidationScopePolicy("project:x")).toEqual({ excluded: false, familyExcludes: ["memory:pivot", "checkpoint", "memory:ledger", "ledger:shougong"] });
   });
 });
 

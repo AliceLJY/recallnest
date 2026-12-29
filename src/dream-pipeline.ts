@@ -102,7 +102,9 @@ export const DEFAULT_DREAM_CONFIG: DreamConfig = {
   // 合并它会把不同会话的状态揉成一条，或把正在被覆盖的行标成 superseded。
   // memory:ledger（2026-10-23）：会话账本的切片只归账本对账（ledger-docs.ts）管——账本改写后旧片要能按文件下架，
   // 被合并进别的行就成了对账的「合并链」，一场会话的账本也会和别场揉在一起。
-  neverDreamScopes: ["memory:pivot", "checkpoint", "memory:ledger"],
+  // ledger:shougong（2026-12-29）：收工时手写的账本，一场会话一条。10-23 只排除了上面那种自动切片、漏了它：同一天同一题材
+  // 开几个窗口，账本相似度就过 0.92（或三元组重合过半），其中一条就被标成 consolidated、默认搜索搜不到。实测 957 条手写账本里藏了 3 条。
+  neverDreamScopes: ["memory:pivot", "checkpoint", "memory:ledger", "ledger:shougong"],
   gc: DEFAULT_AUTO_GC_CONFIG,
 };
 
